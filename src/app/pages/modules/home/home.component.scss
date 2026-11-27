@@ -1860,8 +1860,7 @@ $sombra-hover: 0 22px 38px rgba(0, 0, 0, 0.75);
 .mesa-floor-col {
     flex: 1;
     min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
+    overflow: visible;
     position: relative;
     z-index: 1;
 }
@@ -3655,4 +3654,233 @@ $sombra-hover: 0 22px 38px rgba(0, 0, 0, 0.75);
             box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
         }
     }
+}
+/* ===== Tipografía POS: pantalla de nuevo pedido ===== */
+.order-view-container {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    letter-spacing: -0.005em;
+    input, select, button { font-family: inherit; }
+    .pos-search-input::placeholder { font-size: 12.5px; }
+}
+
+/* ===== CUENTA DE MESA — diseño profesional para la moza ===== */
+.mesa-info-col .panel-mesa.cuenta-pro {
+    background: #ffffff;
+    border: 1px solid #e7e5e4;
+    border-radius: 1.25rem;
+    box-shadow: 0 10px 30px rgba(28, 25, 23, 0.10);
+    gap: 0;
+    overflow: hidden;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+
+    .cuenta-pro__head {
+        padding: 1rem 1.15rem 0.95rem;
+        background: linear-gradient(160deg, #1c1917 0%, #292524 100%);
+        color: #fff;
+        flex-shrink: 0;
+    }
+    .cuenta-pro__head-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0.15rem;
+    }
+    .cuenta-pro__eyebrow {
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #fbbf24;
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+    .cuenta-pro__close {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(255, 255, 255, 0.08);
+        color: #e7e5e4;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background 0.2s, transform 0.2s;
+        &:hover { background: #dc2626; border-color: #dc2626; color: #fff; transform: rotate(90deg); }
+    }
+    .cuenta-pro__mesa {
+        margin: 0.1rem 0 0.6rem;
+        font-size: 2.1rem;
+        line-height: 1.05;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: #fff;
+    }
+    .cuenta-pro__meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+    }
+    .cuenta-pro__chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.3rem 0.7rem;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.10);
+        color: #e7e5e4;
+        font-size: 0.8rem;
+        font-weight: 600;
+        i { font-size: 0.72rem; opacity: 0.85; }
+        &--mozo { background: rgba(96, 165, 250, 0.20); color: #bfdbfe; }
+        &--time { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+    }
+
+    .cuenta-pro__body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0.75rem 1.15rem 0;
+    }
+    .cuenta-pro__cols {
+        display: grid;
+        grid-template-columns: 2.6rem 1fr auto;
+        gap: 0.6rem;
+        padding: 0 0.1rem 0.5rem;
+        border-bottom: 2px solid #1c1917;
+        font-size: 0.7rem;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #78716c;
+        span:last-child { text-align: right; }
+    }
+    .cuenta-pro__items {
+        flex: 1;
+        min-height: 140px;
+        max-height: calc(100vh - 430px);
+        overflow-y: auto;
+        &::-webkit-scrollbar { width: 5px; }
+        &::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 5px; }
+    }
+    .cuenta-pro__item {
+        display: grid;
+        grid-template-columns: 2.6rem 1fr auto;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.7rem 0.1rem;
+        border-bottom: 1px dashed #e7e5e4;
+        &:last-child { border-bottom: none; }
+    }
+    .cuenta-pro__qty {
+        width: 2.4rem;
+        height: 2.4rem;
+        border-radius: 0.7rem;
+        background: #eff6ff;
+        color: #1d4ed8;
+        border: 1px solid #bfdbfe;
+        font-size: 1.15rem;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-variant-numeric: tabular-nums;
+    }
+    .cuenta-pro__info { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+    .cuenta-pro__name {
+        font-size: 1rem;
+        font-weight: 700;
+        line-height: 1.25;
+        color: #1c1917;
+        white-space: normal;
+        word-break: break-word;
+    }
+    .cuenta-pro__sub {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #78716c;
+        &:empty { display: none; }
+    }
+    .cuenta-pro__tag-llevar {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.1rem 0.5rem;
+        border-radius: 999px;
+        background: #fff7ed;
+        color: #c2410c;
+        border: 1px solid #fed7aa;
+        font-weight: 700;
+        i { font-size: 0.65rem; }
+    }
+    .cuenta-pro__price {
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: #1c1917;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-align: right;
+    }
+    .cuenta-pro__empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 2.2rem 0.5rem;
+        text-align: center;
+        color: #a8a29e;
+        i { font-size: 2.2rem; }
+        strong { font-size: 1rem; color: #57534e; }
+        span { font-size: 0.82rem; font-weight: 500; }
+    }
+
+    .cuenta-pro__total {
+        flex-shrink: 0;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin: 0.5rem 1.15rem 1.1rem;
+        padding: 0.9rem 0 0;
+        border-top: 2px solid #1c1917;
+    }
+    .cuenta-pro__total-label {
+        font-size: 0.85rem;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #57534e;
+    }
+    .cuenta-pro__total-amount {
+        font-size: 2.3rem;
+        line-height: 1;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        color: #1c1917;
+        font-variant-numeric: tabular-nums;
+        small {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #78716c;
+            margin-right: 0.3rem;
+        }
+    }
+}
+
+/* Panel de cuenta un poco más ancho en pantallas grandes para que se lea cómodo */
+@media (min-width: 1200px) {
+    .mesa-info-col:has(.cuenta-pro) { width: 390px; }
+}
+@media (max-width: 900px) {
+    .mesa-info-col .panel-mesa.cuenta-pro .cuenta-pro__items { max-height: none; }
 }

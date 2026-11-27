@@ -1,6 +1,7 @@
 import { Pedido } from './Pedido';
 
 export interface Mesa {
+    idmesa?: number;
     numero: string;
     estado: '1' | '0';
     pedidos: Pedido[];
