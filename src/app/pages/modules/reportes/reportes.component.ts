@@ -1258,9 +1258,13 @@ export class ReportesComponent implements OnInit {
             : (urlPdfTicketSupabase || apiTicketUrl);
 
         const rawA4 = item.archivos?.pdf_a4;
+        const pdfA4ApiSource = this.supabaseService.normalizarUrlSegura(rawA4) || apiA4Url;
         const pdfA4Preferido = (rawA4 && String(rawA4).includes('supabase.co'))
             ? rawA4
             : (urlPdfA4Supabase || apiA4Url);
+        const pdfA4ParaWhatsapp = (rawA4 && String(rawA4).includes('supabase.co'))
+            ? rawA4
+            : (item.archivos?.pdf_supabase_a4 || pdfA4ApiSource);
 
         const rawXml = (item.archivos?.xml && String(item.archivos.xml).includes('supabase.co'))
             ? item.archivos.xml
@@ -1280,7 +1284,7 @@ export class ReportesComponent implements OnInit {
             cliente: item.cliente_razon_social,
             total: item.mto_imp_venta,
             pdfUrl: pdfTicketPreferido,
-            pdfA4Url: pdfA4Preferido,
+            pdfA4Url: pdfA4ParaWhatsapp,
             xmlUrl: rawXml
         };
 
@@ -1288,6 +1292,11 @@ export class ReportesComponent implements OnInit {
         this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-ticket.pdf`, pdfTicketPreferido, 'application/pdf').then((urlSubida) => {
             if (urlSubida && this.whatsappComprobanteActual?.numero === numComp) {
                 this.whatsappComprobanteActual.pdfUrl = urlSubida;
+            }
+        });
+        this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-a4.pdf`, pdfA4ApiSource, 'application/pdf').then((urlSubidaA4) => {
+            if (urlSubidaA4 && this.whatsappComprobanteActual?.numero === numComp) {
+                this.whatsappComprobanteActual.pdfA4Url = urlSubidaA4;
             }
         });
         if (rawXml && !rawXml.includes('supabase.co')) {
@@ -1350,7 +1359,6 @@ export class ReportesComponent implements OnInit {
 
         // URLs de Supabase Storage
         const urlPdfTicketSupabase = this.supabaseService.obtenerUrlPublicaComprobante(`pdf/${numComp}-ticket.pdf`);
-        const urlPdfA4Supabase = this.supabaseService.obtenerUrlPublicaComprobante(`pdf/${numComp}-a4.pdf`);
         const urlXmlSupabase = this.supabaseService.obtenerUrlPublicaComprobante(`xml/${numComp}.xml`);
 
         const rawTicket = item.archivos?.pdf_ticket || item.archivos?.pdf;
@@ -1359,9 +1367,10 @@ export class ReportesComponent implements OnInit {
             : (urlPdfTicketSupabase || apiTicketUrl);
 
         const rawA4 = item.archivos?.pdf_a4;
-        const pdfA4Preferido = (rawA4 && String(rawA4).includes('supabase.co'))
+        const pdfA4ApiSource = this.supabaseService.normalizarUrlSegura(rawA4) || apiA4Url;
+        const pdfA4ParaWhatsapp = (rawA4 && String(rawA4).includes('supabase.co'))
             ? rawA4
-            : (urlPdfA4Supabase || apiA4Url);
+            : (item.archivos?.pdf_supabase_a4 || pdfA4ApiSource);
 
         const rawXml = (item.archivos?.xml && String(item.archivos.xml).includes('supabase.co'))
             ? item.archivos.xml
@@ -1373,13 +1382,18 @@ export class ReportesComponent implements OnInit {
             cliente: item.cliente_razon_social,
             total: item.mto_imp_venta,
             pdfUrl: pdfTicketPreferido,
-            pdfA4Url: pdfA4Preferido,
+            pdfA4Url: pdfA4ParaWhatsapp,
             xmlUrl: rawXml
         };
 
         this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-ticket.pdf`, pdfTicketPreferido, 'application/pdf').then((urlSubida) => {
             if (urlSubida && this.whatsappComprobanteActual?.numero === numComp) {
                 this.whatsappComprobanteActual.pdfUrl = urlSubida;
+            }
+        });
+        this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-a4.pdf`, pdfA4ApiSource, 'application/pdf').then((urlSubidaA4) => {
+            if (urlSubidaA4 && this.whatsappComprobanteActual?.numero === numComp) {
+                this.whatsappComprobanteActual.pdfA4Url = urlSubidaA4;
             }
         });
         if (rawXml && !rawXml.includes('supabase.co')) {
@@ -1432,12 +1446,10 @@ export class ReportesComponent implements OnInit {
         const cliente = comp.cliente || 'Estimado(a) Cliente';
         const total = comp.total ? Number(comp.total).toFixed(2) : '';
 
-        const formatoActual = this.comprobanteFormato === 'a4' ? 'A4' : 'Ticket 80mm';
-        
-        // Usar URL verificada (Supabase si subió con éxito, o endpoint HTTPS de sunat-api)
-        const pdfLink = (this.comprobanteFormato === 'a4')
-            ? (comp.pdfA4Url || comp.pdfUrl)
-            : (comp.pdfUrl || comp.pdfA4Url);
+        const formatoActual = 'A4';
+
+        // Enviar siempre el PDF en formato A4 por WhatsApp (con respaldo a Ticket si faltara)
+        const pdfLink = comp.pdfA4Url || comp.pdfUrl;
         const xmlLink = comp.xmlUrl || '';
 
         let msg = `¡Hola *${cliente}*! 👋\n`;

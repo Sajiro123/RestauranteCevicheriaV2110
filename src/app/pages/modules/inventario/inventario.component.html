@@ -1,0 +1,1133 @@
+<p-toast></p-toast>
+<p-confirmDialog></p-confirmDialog>
+
+<!-- Input oculto para subir/cambiar foto en 1 clic desde cualquier Card o fila de Lista -->
+<input #quickPhotoInput type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display: none"
+    (change)="onFotoRapidaSeleccionada($event)" />
+
+<div class="inv-page">
+    <!-- CABECERA PRINCIPAL -->
+    <header class="inv-header">
+        <div class="inv-header__left">
+            <div class="inv-header__icon">
+                <i class="pi pi-box"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="inv-header__title">Inventario General del Restaurante</h1>
+                    <span *ngIf="!modoLocal" class="inv-badge inv-badge--green">
+                        <i class="pi pi-cloud-upload"></i> Conectado a Supabase
+                    </span>
+                    <span *ngIf="modoLocal" class="inv-badge inv-badge--amber">
+                        <i class="pi pi-database"></i> Modo Local
+                    </span>
+                </div>
+                <p class="inv-header__subtitle">
+                    Control en tiempo real de <strong>Insumos de Almacén</strong> (arroz, leche, aceite) y <strong>Menaje por Ubicación</strong> (platos, cucharas, vasos, trapos en Cocina, Mesera, Barra y 2do Piso).
+                </p>
+            </div>
+        </div>
+
+        <div class="inv-header__actions">
+            <button type="button" class="inv-btn inv-btn--outline" (click)="cargarInventario()" [disabled]="cargando">
+                <i class="pi" [ngClass]="cargando ? 'pi-spin pi-spinner' : 'pi-refresh'"></i>
+                <span>Actualizar</span>
+            </button>
+            <button type="button" class="inv-btn inv-btn--emerald" (click)="abrirModalMovimiento(null, 'entrada')">
+                <i class="pi pi-plus-circle"></i>
+                <span>Entrada / Compra</span>
+            </button>
+            <button type="button" class="inv-btn inv-btn--blue" (click)="abrirModalMovimiento(null, 'traslado')">
+                <i class="pi pi-arrows-h"></i>
+                <span>Traslado entre Áreas</span>
+            </button>
+            <button type="button" class="inv-btn inv-btn--rose" (click)="abrirModalMovimiento(null, 'merma')">
+                <i class="pi pi-exclamation-circle"></i>
+                <span>Merma / Rotura</span>
+            </button>
+            <button type="button" class="inv-btn inv-btn--dark" (click)="abrirModalNuevoItem(tabActiva === 'menaje' ? 'menaje' : 'insumo')">
+                <i class="pi pi-plus"></i>
+                <span>Nuevo Ítem</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- TARJETAS KPI SUPERIORES -->
+    <section class="inv-kpis">
+        <div class="inv-kpi-card inv-kpi-card--blue" (click)="tabActiva = 'insumos'">
+            <div class="inv-kpi-card__icon"><i class="pi pi-shopping-bag"></i></div>
+            <div>
+                <span class="inv-kpi-card__label">Insumos y Abarrotes</span>
+                <div class="inv-kpi-card__value">{{ totalItemsInsumos }} ítems</div>
+                <span class="inv-kpi-card__sub">Arroz, leche, aceite, descartables</span>
+            </div>
+        </div>
+
+        <div class="inv-kpi-card inv-kpi-card--purple" (click)="tabActiva = 'menaje'">
+            <div class="inv-kpi-card__icon"><i class="pi pi-sliders-h"></i></div>
+            <div>
+                <span class="inv-kpi-card__label">Menaje y Utensilios</span>
+                <div class="inv-kpi-card__value">{{ totalPiezasMenaje | number:'1.0-0' }} pzas</div>
+                <span class="inv-kpi-card__sub">{{ totalItemsMenaje }} tipos en {{ ubicaciones.length }} ubicaciones</span>
+            </div>
+        </div>
+
+        <div class="inv-kpi-card" [ngClass]="itemsEnAlerta.length > 0 ? 'inv-kpi-card--amber' : 'inv-kpi-card--green'" (click)="tabActiva = 'resumen'">
+            <div class="inv-kpi-card__icon"><i class="pi pi-bell"></i></div>
+            <div>
+                <span class="inv-kpi-card__label">Alertas de Stock</span>
+                <div class="inv-kpi-card__value">{{ itemsEnAlerta.length }} alerta(s)</div>
+                <span class="inv-kpi-card__sub">{{ itemsEnAlerta.length > 0 ? 'Ítems en mínimo o agotados' : 'Todo el stock sobre el mínimo' }}</span>
+            </div>
+        </div>
+
+        <div class="inv-kpi-card inv-kpi-card--green">
+            <div class="inv-kpi-card__icon"><i class="pi pi-wallet"></i></div>
+            <div>
+                <span class="inv-kpi-card__label">Valorización Estimada</span>
+                <div class="inv-kpi-card__value">S/ {{ valorTotalInventario | number:'1.2-2' }}</div>
+                <span class="inv-kpi-card__sub">Insumos + Menaje valorizado</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- NAVEGACIÓN DE PESTAÑAS -->
+    <nav class="inv-tabs">
+        <button type="button" class="inv-tab" [class.inv-tab--active]="tabActiva === 'resumen'" (click)="tabActiva = 'resumen'">
+            <i class="pi pi-th-large"></i>
+            <span>1. Resumen por Ubicación</span>
+        </button>
+        <button type="button" class="inv-tab" [class.inv-tab--active]="tabActiva === 'menaje'" (click)="tabActiva = 'menaje'">
+            <i class="pi pi-table"></i>
+            <span>2. Menaje por Ubicación (Platos, Cucharas, Vasos, Trapos)</span>
+        </button>
+        <button type="button" class="inv-tab" [class.inv-tab--active]="tabActiva === 'insumos'" (click)="tabActiva = 'insumos'">
+            <i class="pi pi-box"></i>
+            <span>3. Insumos de Almacén (Arroz, Leche, etc.)</span>
+        </button>
+        <button type="button" class="inv-tab" [class.inv-tab--active]="tabActiva === 'kardex'" (click)="tabActiva = 'kardex'">
+            <i class="pi pi-history"></i>
+            <span>4. Kardex / Movimientos ({{ movimientos.length }})</span>
+        </button>
+    </nav>
+
+    <!-- ========================================================================= -->
+    <!-- PESTAÑA 1: RESUMEN POR UBICACIÓN Y ALERTAS                                -->
+    <!-- ========================================================================= -->
+    <div *ngIf="tabActiva === 'resumen'" class="inv-panel">
+        <div class="inv-grid-two">
+            <!-- MAPA DE LAS 5 UBICACIONES DEL RESTAURANTE -->
+            <div class="inv-box">
+                <div class="inv-box__header">
+                    <div>
+                        <h2 class="inv-box__title"><i class="pi pi-map-marker text-blue-600"></i> ¿Qué hay en cada área del restaurante?</h2>
+                        <p class="inv-box__desc">Seleccione un área (Cocina, Salón Mesera, Barra, Segundo Piso o Almacén) para ver su inventario exacto.</p>
+                    </div>
+                    <button type="button" class="inv-btn inv-btn--sm inv-btn--outline" (click)="dialogNuevaUbicacion = true">
+                        <i class="pi pi-plus"></i> Nueva Ubicación
+                    </button>
+                </div>
+
+                <div class="inv-loc-cards">
+                    <div *ngFor="let ub of ubicaciones"
+                        class="inv-loc-card"
+                        [class.inv-loc-card--active]="ubicacionInspeccionada?.idubicacion === ub.idubicacion"
+                        (click)="seleccionarUbicacionInspeccion(ub)">
+                        <div class="inv-loc-card__top">
+                            <span class="inv-loc-card__icon"><i [class]="ub.icono || 'pi pi-map-marker'"></i></span>
+                            <span class="inv-loc-card__count">{{ getItemsConStockEnUbicacion(ub.idubicacion).length }} ítems</span>
+                        </div>
+                        <h3 class="inv-loc-card__name">{{ ub.nombre }}</h3>
+                        <p class="inv-loc-card__desc">{{ ub.descripcion || 'Área operativa del restaurante' }}</p>
+                        <div class="inv-loc-card__footer">
+                            <span>Total unidades/sacos:</span>
+                            <strong>{{ getTotalPiezasEnUbicacion(ub.idubicacion) | number:'1.0-2' }}</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DETALLE DE LA UBICACIÓN SELECCIONADA -->
+                <div *ngIf="ubicacionInspeccionada" class="mt-4 pt-4 border-t border-slate-200">
+                    <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+                        <h3 class="text-sm font-bold text-slate-800 m-0 flex items-center gap-2">
+                            <i class="pi pi-eye text-blue-600"></i>
+                            Existencias actuales en: <span class="text-blue-700 underline">{{ ubicacionInspeccionada.nombre }}</span>
+                        </h3>
+                        <span class="text-xs text-slate-500">
+                            Haga clic en la foto de cualquier ítem para subir o cambiar su imagen en Supabase
+                        </span>
+                    </div>
+
+                    <div class="inv-table-wrap">
+                        <table class="inv-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 56px;">Foto</th>
+                                    <th>Ítem / Utensilio / Insumo</th>
+                                    <th>Tipo</th>
+                                    <th>Categoría</th>
+                                    <th class="text-center">Cantidad en {{ ubicacionInspeccionada.nombre }}</th>
+                                    <th class="text-center">Total en el Local</th>
+                                    <th class="text-right">Acciones Rápidas</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr *ngFor="let it of getItemsConStockEnUbicacion(ubicacionInspeccionada.idubicacion)">
+                                    <td>
+                                        <div class="inv-thumb" (click)="dispararFotoRapida(it, quickPhotoInput)" title="Clic para subir o cambiar foto">
+                                            <img *ngIf="it.imagen" [src]="it.imagen" [alt]="it.nombre" />
+                                            <i *ngIf="!it.imagen" class="pi pi-camera text-slate-400"></i>
+                                            <span class="inv-thumb__overlay"><i class="pi pi-camera"></i></span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="font-bold text-slate-800">{{ it.nombre }}</div>
+                                        <div class="text-xs text-slate-500">{{ it.presentacion || it.codigo }}</div>
+                                    </td>
+                                    <td>
+                                        <span class="inv-badge" [ngClass]="it.tipo === 'menaje' ? 'inv-badge--purple' : 'inv-badge--blue'">
+                                            {{ it.tipo === 'menaje' ? 'Menaje' : 'Insumo' }}
+                                        </span>
+                                    </td>
+                                    <td class="text-xs text-slate-600">{{ it.categoria_nombre }}</td>
+                                    <td class="text-center">
+                                        <span class="inv-qty-pill inv-qty-pill--highlight">
+                                            {{ getStockEnUbicacion(it, ubicacionInspeccionada.idubicacion) }} {{ it.unidad }}
+                                        </span>
+                                    </td>
+                                    <td class="text-center font-semibold text-slate-700">
+                                        {{ it.stock_total }} {{ it.unidad }}
+                                    </td>
+                                    <td class="text-right">
+                                        <div class="inline-flex gap-1">
+                                            <button type="button" class="inv-action-btn inv-action-btn--blue" title="Conteo Físico Rápido"
+                                                (click)="abrirModalConteoFisico(it)">
+                                                <i class="pi pi-check-square"></i> Conteo
+                                            </button>
+                                            <button type="button" class="inv-action-btn inv-action-btn--slate" title="Trasladar a otra área"
+                                                (click)="abrirModalMovimiento(it, 'traslado')">
+                                                <i class="pi pi-arrows-h"></i>
+                                            </button>
+                                            <button type="button" class="inv-action-btn inv-action-btn--rose" title="Registrar rotura o merma"
+                                                (click)="abrirModalMovimiento(it, 'merma')">
+                                                <i class="pi pi-minus-circle"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <tr *ngIf="getItemsConStockEnUbicacion(ubicacionInspeccionada.idubicacion).length === 0">
+                                    <td colspan="7" class="text-center py-6 text-slate-400 text-sm">
+                                        No hay ítems con stock registrado en {{ ubicacionInspeccionada.nombre }}.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL DE ALERTAS DE REPOSICIÓN (STOCK BAJO O AGOTADO) -->
+            <div class="inv-box">
+                <div class="inv-box__header">
+                    <div>
+                        <h2 class="inv-box__title"><i class="pi pi-exclamation-triangle text-amber-500"></i> Alertas de Reposición</h2>
+                        <p class="inv-box__desc">Insumos o menaje que llegaron a su stock mínimo (Par Level) o están agotados.</p>
+                    </div>
+                </div>
+
+                <div *ngIf="itemsEnAlerta.length === 0" class="inv-empty-alert">
+                    <i class="pi pi-check-circle text-emerald-500 text-3xl"></i>
+                    <p class="font-bold text-slate-700 m-0">¡Todo en orden!</p>
+                    <span class="text-xs text-slate-500">Ningún insumo ni menaje está por debajo del stock mínimo configurado.</span>
+                </div>
+
+                <div class="space-y-2.5" *ngIf="itemsEnAlerta.length > 0">
+                    <div *ngFor="let al of itemsEnAlerta" class="inv-alert-row" [class.inv-alert-row--danger]="al.estado_stock === 'agotado'">
+                        <div class="flex items-center gap-3">
+                            <div class="inv-thumb" (click)="dispararFotoRapida(al, quickPhotoInput)">
+                                <img *ngIf="al.imagen" [src]="al.imagen" [alt]="al.nombre" />
+                                <i *ngIf="!al.imagen" class="pi pi-box text-slate-400"></i>
+                            </div>
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="inv-badge" [ngClass]="al.estado_stock === 'agotado' ? 'inv-badge--red' : 'inv-badge--amber'">
+                                        {{ al.estado_stock === 'agotado' ? 'AGOTADO' : 'STOCK BAJO' }}
+                                    </span>
+                                    <strong class="text-sm text-slate-800">{{ al.nombre }}</strong>
+                                </div>
+                                <div class="text-xs text-slate-600 mt-1">
+                                    Stock actual: <strong>{{ al.stock_total }} {{ al.unidad }}</strong> (Mínimo requerido: {{ al.stock_minimo }} {{ al.unidad }})
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" class="inv-btn inv-btn--sm inv-btn--emerald" (click)="abrirModalMovimiento(al, 'entrada')">
+                            <i class="pi pi-plus"></i> Reponer
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- PESTAÑA 2: MENAJE POR UBICACIÓN (PLATOS, CUCHARAS, VASOS, TRAPOS)         -->
+    <!-- ========================================================================= -->
+    <div *ngIf="tabActiva === 'menaje'" class="inv-panel">
+        <div class="inv-toolbar">
+            <div class="inv-toolbar__filters">
+                <div class="inv-search">
+                    <i class="pi pi-search"></i>
+                    <input type="text" [(ngModel)]="busquedaMenaje" placeholder="Buscar platos, cucharas, vasos, trapos..." />
+                </div>
+
+                <select [(ngModel)]="filtroCategoriaMenaje" class="inv-select">
+                    <option value="todas">Todas las categorías de menaje</option>
+                    <option *ngFor="let c of categoriasMenaje" [value]="c.idcategoria">{{ c.nombre }}</option>
+                </select>
+
+                <select [(ngModel)]="filtroUbicacionMenaje" class="inv-select">
+                    <option value="todas">Todas las ubicaciones</option>
+                    <option *ngFor="let u of ubicaciones" [value]="u.idubicacion">Con stock en: {{ u.nombre }}</option>
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- Selector de Vista: Cards vs Lista -->
+                <div class="inv-view-toggle">
+                    <button type="button" class="inv-view-toggle__btn" [class.inv-view-toggle__btn--active]="modoVistaMenaje === 'cards'"
+                        (click)="modoVistaMenaje = 'cards'" title="Ver en Tarjetas (Cards)">
+                        <i class="pi pi-th-large"></i> Cards
+                    </button>
+                    <button type="button" class="inv-view-toggle__btn" [class.inv-view-toggle__btn--active]="modoVistaMenaje === 'lista'"
+                        (click)="modoVistaMenaje = 'lista'" title="Ver en Lista (Tabla)">
+                        <i class="pi pi-list"></i> Lista
+                    </button>
+                </div>
+
+                <button type="button" class="inv-btn inv-btn--outline inv-btn--sm" (click)="nuevaCategoriaTipo = 'menaje'; dialogNuevaCategoria = true">
+                    <i class="pi pi-tag"></i> + Categoría
+                </button>
+                <button type="button" class="inv-btn inv-btn--dark inv-btn--sm" (click)="abrirModalNuevoItem('menaje')">
+                    <i class="pi pi-plus"></i> Agregar Menaje / Utensilio
+                </button>
+            </div>
+        </div>
+
+        <!-- VISTA EN CARDS: MENAJE -->
+        <div *ngIf="modoVistaMenaje === 'cards'" class="inv-cards-grid">
+            <div *ngFor="let item of menajeFiltrado" class="inv-item-card">
+                <div class="inv-item-card__media" (click)="dispararFotoRapida(item, quickPhotoInput)" title="Clic para subir o cambiar imagen">
+                    <img *ngIf="item.imagen" [src]="item.imagen" [alt]="item.nombre" class="inv-item-card__img" />
+                    <div *ngIf="!item.imagen" class="inv-item-card__placeholder">
+                        <i class="pi pi-image"></i>
+                        <span>Clic para subir foto</span>
+                    </div>
+                    <span class="inv-item-card__status inv-badge"
+                        [ngClass]="{
+                            'inv-badge--green': item.estado_stock === 'ok',
+                            'inv-badge--amber': item.estado_stock === 'bajo',
+                            'inv-badge--red': item.estado_stock === 'agotado'
+                        }">
+                        {{ item.estado_stock === 'ok' ? 'ÓPTIMO' : (item.estado_stock === 'bajo' ? 'STOCK BAJO' : 'AGOTADO') }}
+                    </span>
+                    <button type="button" class="inv-item-card__cam-btn" (click)="$event.stopPropagation(); dispararFotoRapida(item, quickPhotoInput)"
+                        title="Subir / cambiar foto">
+                        <i class="pi pi-camera"></i>
+                    </button>
+                </div>
+
+                <div class="inv-item-card__body">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="inv-badge inv-badge--purple">{{ item.categoria_nombre }}</span>
+                        <span class="text-xs font-mono text-slate-400" *ngIf="item.codigo">{{ item.codigo }}</span>
+                    </div>
+                    <h3 class="inv-item-card__title">{{ item.nombre }}</h3>
+                    <p class="inv-item-card__sub">{{ item.presentacion || item.notas || 'Menaje operativo del restaurante' }}</p>
+
+                    <!-- Desglose por Ubicación -->
+                    <div class="inv-item-card__locs">
+                        <div *ngFor="let ub of ubicaciones" class="inv-item-card__loc-chip"
+                            [class.inv-item-card__loc-chip--active]="getStockEnUbicacion(item, ub.idubicacion) > 0">
+                            <span>{{ ub.nombre }}:</span>
+                            <strong>{{ getStockEnUbicacion(item, ub.idubicacion) }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="inv-item-card__totals">
+                        <div>
+                            <span class="text-xs text-slate-500 block">Total en el Local</span>
+                            <strong class="text-base text-slate-900">{{ item.stock_total }} {{ item.unidad }}</strong>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs text-slate-500 block">Mínimo</span>
+                            <span class="text-xs font-bold text-slate-700">{{ item.stock_minimo }} {{ item.unidad }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="inv-item-card__footer">
+                    <button type="button" class="inv-action-btn inv-action-btn--blue flex-1 justify-center" (click)="abrirModalConteoFisico(item)">
+                        <i class="pi pi-check-square"></i> Conteo
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--emerald" title="Entrada / Compra" (click)="abrirModalMovimiento(item, 'entrada')">
+                        <i class="pi pi-plus"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--slate" title="Trasladar" (click)="abrirModalMovimiento(item, 'traslado')">
+                        <i class="pi pi-arrows-h"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--rose" title="Rotura / Merma" (click)="abrirModalMovimiento(item, 'merma')">
+                        <i class="pi pi-exclamation-circle"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn" title="Editar" (click)="abrirModalEditarItem(item)">
+                        <i class="pi pi-pencil"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn text-rose-600" title="Eliminar" (click)="confirmarEliminarItem(item)">
+                        <i class="pi pi-trash"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div *ngIf="menajeFiltrado.length === 0" class="inv-box col-span-full text-center py-8">
+                <i class="pi pi-inbox text-slate-300 text-4xl mb-2"></i>
+                <p class="font-bold text-slate-700 m-0">Aún no hay menaje registrado</p>
+                <p class="text-xs text-slate-500 mt-1 mb-3">Comience agregando sus platos, cucharas, vasos o trapos con su foto y stock inicial por área.</p>
+                <button type="button" class="inv-btn inv-btn--dark inv-btn--sm" (click)="abrirModalNuevoItem('menaje')">
+                    <i class="pi pi-plus"></i> Registrar Primer Menaje
+                </button>
+            </div>
+        </div>
+
+        <!-- VISTA EN LISTA (TABLA): MENAJE -->
+        <div *ngIf="modoVistaMenaje === 'lista'" class="inv-table-wrap">
+            <table class="inv-table">
+                <thead>
+                    <tr>
+                        <th style="width: 56px;">Foto</th>
+                        <th>Menaje / Utensilio</th>
+                        <th>Categoría</th>
+                        <th *ngFor="let ub of ubicaciones" class="text-center inv-col-ubicacion">
+                            <i [class]="ub.icono || 'pi pi-map-marker'" class="mr-1 text-blue-600"></i>
+                            {{ ub.nombre }}
+                        </th>
+                        <th class="text-center">Total Local</th>
+                        <th class="text-center">Mínimo</th>
+                        <th class="text-center">Estado</th>
+                        <th class="text-right">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr *ngFor="let item of menajeFiltrado">
+                        <td>
+                            <div class="inv-thumb" (click)="dispararFotoRapida(item, quickPhotoInput)" title="Clic para subir o cambiar foto">
+                                <img *ngIf="item.imagen" [src]="item.imagen" [alt]="item.nombre" />
+                                <i *ngIf="!item.imagen" class="pi pi-camera text-slate-400"></i>
+                                <span class="inv-thumb__overlay"><i class="pi pi-camera"></i></span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="font-bold text-slate-800">{{ item.nombre }}</div>
+                            <div class="text-xs text-slate-500">
+                                <span *ngIf="item.codigo" class="font-mono mr-2">{{ item.codigo }}</span>
+                                <span>{{ item.presentacion || item.notas }}</span>
+                            </div>
+                        </td>
+                        <td>
+                            <span class="inv-badge inv-badge--purple">{{ item.categoria_nombre }}</span>
+                        </td>
+                        <td *ngFor="let ub of ubicaciones" class="text-center">
+                            <span class="inv-qty-cell" [class.inv-qty-cell--active]="getStockEnUbicacion(item, ub.idubicacion) > 0">
+                                {{ getStockEnUbicacion(item, ub.idubicacion) }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <strong class="text-sm text-slate-900">{{ item.stock_total }} {{ item.unidad }}</strong>
+                        </td>
+                        <td class="text-center text-xs text-slate-500">
+                            {{ item.stock_minimo }}
+                        </td>
+                        <td class="text-center">
+                            <span class="inv-badge"
+                                [ngClass]="{
+                                    'inv-badge--green': item.estado_stock === 'ok',
+                                    'inv-badge--amber': item.estado_stock === 'bajo',
+                                    'inv-badge--red': item.estado_stock === 'agotado'
+                                }">
+                                {{ item.estado_stock === 'ok' ? 'ÓPTIMO' : (item.estado_stock === 'bajo' ? 'BAJO' : 'AGOTADO') }}
+                            </span>
+                        </td>
+                        <td class="text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" class="inv-action-btn inv-action-btn--blue"
+                                    title="Conteo Físico por Ubicación (Cocina, Mesera, Barra, 2do Piso)"
+                                    (click)="abrirModalConteoFisico(item)">
+                                    <i class="pi pi-check-square"></i> Conteo
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--emerald"
+                                    title="Registrar compra o ingreso de menaje"
+                                    (click)="abrirModalMovimiento(item, 'entrada')">
+                                    <i class="pi pi-plus"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--slate"
+                                    title="Trasladar entre Cocina, Mesera, Barra o 2do Piso"
+                                    (click)="abrirModalMovimiento(item, 'traslado')">
+                                    <i class="pi pi-arrows-h"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--rose"
+                                    title="Registrar rotura o pérdida"
+                                    (click)="abrirModalMovimiento(item, 'merma')">
+                                    <i class="pi pi-exclamation-circle"></i> Rotura
+                                </button>
+                                <button type="button" class="inv-action-btn" title="Editar" (click)="abrirModalEditarItem(item)">
+                                    <i class="pi pi-pencil"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn text-rose-600" title="Eliminar" (click)="confirmarEliminarItem(item)">
+                                    <i class="pi pi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr *ngIf="menajeFiltrado.length === 0">
+                        <td [attr.colspan]="7 + ubicaciones.length" class="text-center py-8 text-slate-400">
+                            No se encontraron ítems de menaje con los filtros aplicados.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- PESTAÑA 3: INSUMOS DE ALMACÉN (ARROZ, LECHE, ACEITE, DESCARTABLES)        -->
+    <!-- ========================================================================= -->
+    <div *ngIf="tabActiva === 'insumos'" class="inv-panel">
+        <div class="inv-toolbar">
+            <div class="inv-toolbar__filters">
+                <div class="inv-search">
+                    <i class="pi pi-search"></i>
+                    <input type="text" [(ngModel)]="busquedaInsumo" placeholder="Buscar arroz, leche, aceite, tápers..." />
+                </div>
+
+                <select [(ngModel)]="filtroCategoriaInsumo" class="inv-select">
+                    <option value="todas">Todas las categorías de insumos</option>
+                    <option *ngFor="let c of categoriasInsumo" [value]="c.idcategoria">{{ c.nombre }}</option>
+                </select>
+
+                <select [(ngModel)]="filtroEstadoInsumo" class="inv-select">
+                    <option value="todos">Todos los estados</option>
+                    <option value="bajo">Solo Stock Bajo</option>
+                    <option value="agotado">Solo Agotados</option>
+                    <option value="ok">Solo Stock Óptimo</option>
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- Selector de Vista: Cards vs Lista -->
+                <div class="inv-view-toggle">
+                    <button type="button" class="inv-view-toggle__btn" [class.inv-view-toggle__btn--active]="modoVistaInsumos === 'cards'"
+                        (click)="modoVistaInsumos = 'cards'" title="Ver en Tarjetas (Cards)">
+                        <i class="pi pi-th-large"></i> Cards
+                    </button>
+                    <button type="button" class="inv-view-toggle__btn" [class.inv-view-toggle__btn--active]="modoVistaInsumos === 'lista'"
+                        (click)="modoVistaInsumos = 'lista'" title="Ver en Lista (Tabla)">
+                        <i class="pi pi-list"></i> Lista
+                    </button>
+                </div>
+
+                <button type="button" class="inv-btn inv-btn--outline inv-btn--sm" (click)="nuevaCategoriaTipo = 'insumo'; dialogNuevaCategoria = true">
+                    <i class="pi pi-tag"></i> + Categoría
+                </button>
+                <button type="button" class="inv-btn inv-btn--dark inv-btn--sm" (click)="abrirModalNuevoItem('insumo')">
+                    <i class="pi pi-plus"></i> Nuevo Insumo
+                </button>
+            </div>
+        </div>
+
+        <!-- VISTA EN CARDS: INSUMOS -->
+        <div *ngIf="modoVistaInsumos === 'cards'" class="inv-cards-grid">
+            <div *ngFor="let item of insumosFiltrados" class="inv-item-card">
+                <div class="inv-item-card__media" (click)="dispararFotoRapida(item, quickPhotoInput)" title="Clic para subir o cambiar imagen">
+                    <img *ngIf="item.imagen" [src]="item.imagen" [alt]="item.nombre" class="inv-item-card__img" />
+                    <div *ngIf="!item.imagen" class="inv-item-card__placeholder">
+                        <i class="pi pi-image"></i>
+                        <span>Clic para subir foto</span>
+                    </div>
+                    <span class="inv-item-card__status inv-badge"
+                        [ngClass]="{
+                            'inv-badge--green': item.estado_stock === 'ok',
+                            'inv-badge--amber': item.estado_stock === 'bajo',
+                            'inv-badge--red': item.estado_stock === 'agotado'
+                        }">
+                        {{ item.estado_stock === 'ok' ? 'ÓPTIMO' : (item.estado_stock === 'bajo' ? 'STOCK BAJO' : 'AGOTADO') }}
+                    </span>
+                    <button type="button" class="inv-item-card__cam-btn" (click)="$event.stopPropagation(); dispararFotoRapida(item, quickPhotoInput)"
+                        title="Subir / cambiar foto">
+                        <i class="pi pi-camera"></i>
+                    </button>
+                </div>
+
+                <div class="inv-item-card__body">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="inv-badge inv-badge--blue">{{ item.categoria_nombre }}</span>
+                        <span class="text-xs font-mono text-slate-400" *ngIf="item.codigo">{{ item.codigo }}</span>
+                    </div>
+                    <h3 class="inv-item-card__title">{{ item.nombre }}</h3>
+                    <p class="inv-item-card__sub">{{ item.presentacion || item.notas || 'Insumo de almacén' }}</p>
+
+                    <!-- Desglose por Ubicación -->
+                    <div class="inv-item-card__locs">
+                        <div *ngFor="let ub of ubicaciones" class="inv-item-card__loc-chip"
+                            [class.inv-item-card__loc-chip--active]="getStockEnUbicacion(item, ub.idubicacion) > 0">
+                            <span>{{ ub.nombre }}:</span>
+                            <strong>{{ getStockEnUbicacion(item, ub.idubicacion) }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="inv-item-card__totals">
+                        <div>
+                            <span class="text-xs text-slate-500 block">Stock Total</span>
+                            <strong class="text-base text-slate-900">{{ item.stock_total }} {{ item.unidad }}</strong>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs text-slate-500 block">Valorizado (Mín: {{ item.stock_minimo }})</span>
+                            <span class="text-xs font-bold text-emerald-700">S/ {{ item.valor_total | number:'1.2-2' }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="inv-item-card__footer">
+                    <button type="button" class="inv-action-btn inv-action-btn--emerald flex-1 justify-center" (click)="abrirModalMovimiento(item, 'entrada')">
+                        <i class="pi pi-plus"></i> Entrada
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--amber flex-1 justify-center" (click)="abrirModalMovimiento(item, 'salida')">
+                        <i class="pi pi-minus"></i> Salida
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--slate" title="Trasladar" (click)="abrirModalMovimiento(item, 'traslado')">
+                        <i class="pi pi-arrows-h"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn inv-action-btn--blue" title="Conteo Físico" (click)="abrirModalConteoFisico(item)">
+                        <i class="pi pi-check-square"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn" title="Editar" (click)="abrirModalEditarItem(item)">
+                        <i class="pi pi-pencil"></i>
+                    </button>
+                    <button type="button" class="inv-action-btn text-rose-600" title="Eliminar" (click)="confirmarEliminarItem(item)">
+                        <i class="pi pi-trash"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div *ngIf="insumosFiltrados.length === 0" class="inv-box col-span-full text-center py-8">
+                <i class="pi pi-box text-slate-300 text-4xl mb-2"></i>
+                <p class="font-bold text-slate-700 m-0">Aún no hay insumos registrados</p>
+                <p class="text-xs text-slate-500 mt-1 mb-3">Comience agregando sus sacos de arroz, latas de leche, aceite o descartables en Segundo Piso (Almacén).</p>
+                <button type="button" class="inv-btn inv-btn--dark inv-btn--sm" (click)="abrirModalNuevoItem('insumo')">
+                    <i class="pi pi-plus"></i> Registrar Primer Insumo
+                </button>
+            </div>
+        </div>
+
+        <!-- VISTA EN LISTA (TABLA): INSUMOS -->
+        <div *ngIf="modoVistaInsumos === 'lista'" class="inv-table-wrap">
+            <table class="inv-table">
+                <thead>
+                    <tr>
+                        <th style="width: 56px;">Foto</th>
+                        <th>Insumo / Producto</th>
+                        <th>Categoría</th>
+                        <th>Presentación</th>
+                        <th *ngFor="let ub of ubicaciones" class="text-center">
+                            {{ ub.nombre }}
+                        </th>
+                        <th class="text-center">Stock Total</th>
+                        <th class="text-center">Mínimo</th>
+                        <th class="text-right">Costo Unit.</th>
+                        <th class="text-right">Valorizado</th>
+                        <th class="text-center">Estado</th>
+                        <th class="text-right">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr *ngFor="let item of insumosFiltrados">
+                        <td>
+                            <div class="inv-thumb" (click)="dispararFotoRapida(item, quickPhotoInput)" title="Clic para subir o cambiar foto">
+                                <img *ngIf="item.imagen" [src]="item.imagen" [alt]="item.nombre" />
+                                <i *ngIf="!item.imagen" class="pi pi-camera text-slate-400"></i>
+                                <span class="inv-thumb__overlay"><i class="pi pi-camera"></i></span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="font-bold text-slate-800">{{ item.nombre }}</div>
+                            <div class="text-xs text-slate-500 font-mono" *ngIf="item.codigo">{{ item.codigo }}</div>
+                        </td>
+                        <td>
+                            <span class="inv-badge inv-badge--blue">{{ item.categoria_nombre }}</span>
+                        </td>
+                        <td class="text-xs text-slate-600">{{ item.presentacion || '—' }}</td>
+                        <td *ngFor="let ub of ubicaciones" class="text-center">
+                            <span class="inv-qty-cell" [class.inv-qty-cell--active]="getStockEnUbicacion(item, ub.idubicacion) > 0">
+                                {{ getStockEnUbicacion(item, ub.idubicacion) }}
+                            </span>
+                        </td>
+                        <td class="text-center">
+                            <strong class="text-sm text-slate-900">{{ item.stock_total }} {{ item.unidad }}</strong>
+                        </td>
+                        <td class="text-center text-xs text-slate-500">{{ item.stock_minimo }} {{ item.unidad }}</td>
+                        <td class="text-right text-xs text-slate-600">S/ {{ item.costo_unitario | number:'1.2-2' }}</td>
+                        <td class="text-right font-semibold text-emerald-700 text-xs">S/ {{ item.valor_total | number:'1.2-2' }}</td>
+                        <td class="text-center">
+                            <span class="inv-badge"
+                                [ngClass]="{
+                                    'inv-badge--green': item.estado_stock === 'ok',
+                                    'inv-badge--amber': item.estado_stock === 'bajo',
+                                    'inv-badge--red': item.estado_stock === 'agotado'
+                                }">
+                                {{ item.estado_stock === 'ok' ? 'ÓPTIMO' : (item.estado_stock === 'bajo' ? 'STOCK BAJO' : 'AGOTADO') }}
+                            </span>
+                        </td>
+                        <td class="text-right whitespace-nowrap">
+                            <div class="inline-flex items-center gap-1">
+                                <button type="button" class="inv-action-btn inv-action-btn--emerald"
+                                    title="Registrar Entrada / Compra (ej. llegaron sacos de arroz o cajas de leche)"
+                                    (click)="abrirModalMovimiento(item, 'entrada')">
+                                    <i class="pi pi-plus"></i> Entrada
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--amber"
+                                    title="Registrar Salida / Consumo del día"
+                                    (click)="abrirModalMovimiento(item, 'salida')">
+                                    <i class="pi pi-minus"></i> Salida
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--slate"
+                                    title="Trasladar (ej. de Almacén a Cocina)"
+                                    (click)="abrirModalMovimiento(item, 'traslado')">
+                                    <i class="pi pi-arrows-h"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn inv-action-btn--blue"
+                                    title="Ajuste / Conteo Físico"
+                                    (click)="abrirModalConteoFisico(item)">
+                                    <i class="pi pi-check-square"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn" title="Editar" (click)="abrirModalEditarItem(item)">
+                                    <i class="pi pi-pencil"></i>
+                                </button>
+                                <button type="button" class="inv-action-btn text-rose-600" title="Eliminar" (click)="confirmarEliminarItem(item)">
+                                    <i class="pi pi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr *ngIf="insumosFiltrados.length === 0">
+                        <td [attr.colspan]="10 + ubicaciones.length" class="text-center py-8 text-slate-400">
+                            No se encontraron insumos registrados con los filtros aplicados.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- PESTAÑA 4: KARDEX / HISTORIAL DE MOVIMIENTOS                              -->
+    <!-- ========================================================================= -->
+    <div *ngIf="tabActiva === 'kardex'" class="inv-panel">
+        <div class="inv-toolbar">
+            <div class="inv-toolbar__filters">
+                <div class="inv-search">
+                    <i class="pi pi-search"></i>
+                    <input type="text" [(ngModel)]="busquedaKardex" placeholder="Buscar por ítem, motivo o responsable..." />
+                </div>
+
+                <select [(ngModel)]="filtroTipoMovimiento" class="inv-select">
+                    <option value="todos">Todos los tipos de movimiento</option>
+                    <option value="entrada">➕ Entradas / Compras</option>
+                    <option value="salida">➖ Salidas / Consumo</option>
+                    <option value="traslado">🔁 Traslados entre áreas</option>
+                    <option value="merma">💥 Mermas / Roturas</option>
+                    <option value="ajuste">📋 Ajustes de Conteo Físico</option>
+                </select>
+
+                <select [(ngModel)]="filtroUbicacionKardex" class="inv-select">
+                    <option value="todas">Todas las ubicaciones</option>
+                    <option *ngFor="let u of ubicaciones" [value]="u.idubicacion">{{ u.nombre }}</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="inv-table-wrap">
+            <table class="inv-table">
+                <thead>
+                    <tr>
+                        <th>Fecha / Hora</th>
+                        <th>Tipo</th>
+                        <th>Ítem</th>
+                        <th class="text-center">Cantidad</th>
+                        <th>Origen → Destino</th>
+                        <th>Motivo / Observación</th>
+                        <th>Responsable</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr *ngFor="let mov of movimientosFiltrados">
+                        <td class="text-xs text-slate-600 whitespace-nowrap">
+                            {{ mov.fecha | date:'dd/MM/yyyy HH:mm' }}
+                        </td>
+                        <td>
+                            <span class="inv-badge"
+                                [ngClass]="{
+                                    'inv-badge--green': mov.tipo === 'entrada',
+                                    'inv-badge--amber': mov.tipo === 'salida',
+                                    'inv-badge--blue': mov.tipo === 'traslado',
+                                    'inv-badge--red': mov.tipo === 'merma',
+                                    'inv-badge--purple': mov.tipo === 'ajuste'
+                                }">
+                                {{ mov.tipo | uppercase }}
+                            </span>
+                        </td>
+                        <td class="font-bold text-slate-800">{{ mov.item_nombre }}</td>
+                        <td class="text-center font-bold">
+                            {{ mov.cantidad }} {{ mov.item_unidad }}
+                        </td>
+                        <td class="text-xs text-slate-700">
+                            <span *ngIf="mov.ubicacion_origen_nombre" class="font-semibold text-rose-700">{{ mov.ubicacion_origen_nombre }}</span>
+                            <span *ngIf="mov.ubicacion_origen_nombre && mov.ubicacion_destino_nombre"> → </span>
+                            <span *ngIf="mov.ubicacion_destino_nombre" class="font-semibold text-emerald-700">{{ mov.ubicacion_destino_nombre }}</span>
+                        </td>
+                        <td class="text-xs text-slate-600">{{ mov.motivo || '—' }}</td>
+                        <td class="text-xs font-semibold text-slate-700">{{ mov.responsable || 'Administrador' }}</td>
+                    </tr>
+                    <tr *ngIf="movimientosFiltrados.length === 0">
+                        <td colspan="7" class="text-center py-8 text-slate-400">
+                            No hay movimientos que coincidan con el filtro seleccionado.
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================================= -->
+<!-- MODAL 1: CREAR / EDITAR ÍTEM (INSUMO O MENAJE) CON SUBIDA DE IMAGEN SUPABASE  -->
+<!-- ============================================================================= -->
+<p-dialog [(visible)]="dialogItem" [modal]="true" [draggable]="false" [resizable]="false"
+    [style]="{ width: '660px', maxWidth: '96vw' }"
+    [header]="esEdicionItem ? 'Editar Ítem de Inventario' : 'Registrar Nuevo Ítem de Inventario'">
+    <div class="inv-form-grid">
+        <!-- SECCIÓN SUBIR IMAGEN A SUPABASE -->
+        <div class="inv-form-field inv-form-field--full">
+            <label>Imagen / Fotografía del Ítem (Supabase Storage)</label>
+            <div class="inv-upload-box">
+                <div class="inv-upload-preview">
+                    <img *ngIf="formItem.imagen" [src]="formItem.imagen" alt="Vista previa" />
+                    <div *ngIf="!formItem.imagen" class="inv-upload-preview__empty">
+                        <i class="pi pi-image"></i>
+                        <span>Sin imagen</span>
+                    </div>
+                </div>
+
+                <div class="inv-upload-controls">
+                    <input #modalFileInput type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display: none"
+                        (change)="onSeleccionarImagenItem($event)" />
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <button type="button" class="inv-btn inv-btn--blue inv-btn--sm" [disabled]="subiendoImagen"
+                            (click)="modalFileInput.click()">
+                            <i class="pi" [ngClass]="subiendoImagen ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"></i>
+                            <span>{{ subiendoImagen ? 'Subiendo a Supabase...' : (formItem.imagen ? 'Cambiar Imagen' : 'Subir Imagen') }}</span>
+                        </button>
+                        <button *ngIf="formItem.imagen" type="button" class="inv-btn inv-btn--outline inv-btn--sm text-rose-600"
+                            (click)="quitarImagenForm()">
+                            <i class="pi pi-trash"></i> Quitar
+                        </button>
+                    </div>
+                    <span class="text-xs text-slate-500">
+                        Formatos permitidos: PNG, JPG, WEBP o GIF (máx. 5 MB). Se mostrará tanto en Cards como en Lista.
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Tipo de Control *</label>
+            <select [(ngModel)]="formItem.tipo" (change)="onCambioTipoItemForm()" class="inv-input">
+                <option value="insumo">📦 Insumo / Almacén (Arroz, Leche, Aceite, etc.)</option>
+                <option value="menaje">🍽️ Menaje / Utensilio (Platos, Cucharas, Vasos, Trapos)</option>
+            </select>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Código Interno</label>
+            <input type="text" [(ngModel)]="formItem.codigo" placeholder="Ej. INS-005 o MEN-008" class="inv-input" />
+        </div>
+
+        <div class="inv-form-field inv-form-field--full">
+            <label>Nombre del Ítem *</label>
+            <input type="text" [(ngModel)]="formItem.nombre"
+                placeholder="Ej. Saco de Arroz Extra / Platos Cevicheros / Cucharas Soperas"
+                class="inv-input" />
+        </div>
+
+        <div class="inv-form-field">
+            <label>Categoría *</label>
+            <select [(ngModel)]="formItem.idcategoria" class="inv-input">
+                <option *ngFor="let c of (formItem.tipo === 'menaje' ? categoriasMenaje : categoriasInsumo)" [ngValue]="c.idcategoria">
+                    {{ c.nombre }}
+                </option>
+            </select>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Unidad de Medida *</label>
+            <select [(ngModel)]="formItem.unidad" class="inv-input">
+                <option *ngFor="let u of unidadesDisponibles" [value]="u">{{ u }}</option>
+            </select>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Presentación / Detalle</label>
+            <input type="text" [(ngModel)]="formItem.presentacion" placeholder="Ej. Saco x 50 kg / Caja x 24 latas / Loza blanca" class="inv-input" />
+        </div>
+
+        <div class="inv-form-field">
+            <label>Ubicación Principal</label>
+            <select [(ngModel)]="formItem.idubicacion_principal" class="inv-input">
+                <option *ngFor="let u of ubicaciones" [ngValue]="u.idubicacion">{{ u.nombre }}</option>
+            </select>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Stock Mínimo para Alerta</label>
+            <input type="number" [(ngModel)]="formItem.stock_minimo" min="0" step="1" class="inv-input" />
+        </div>
+
+        <div class="inv-form-field">
+            <label>Costo Unitario Referencial (S/)</label>
+            <input type="number" [(ngModel)]="formItem.costo_unitario" min="0" step="0.5" class="inv-input" />
+        </div>
+
+        <!-- STOCK INICIAL POR UBICACIÓN AL CREAR -->
+        <div *ngIf="!esEdicionItem" class="inv-form-field inv-form-field--full">
+            <label class="text-blue-700 font-bold">Stock Inicial por Ubicación (¿Cuántos tienes ahora en cada área?)</label>
+            <div class="inv-initial-stock-grid">
+                <div *ngFor="let ub of ubicaciones" class="inv-initial-stock-item">
+                    <span>{{ ub.nombre }}</span>
+                    <input type="number" [(ngModel)]="stockInicialForm[ub.idubicacion]" min="0" class="inv-input text-center" />
+                </div>
+            </div>
+        </div>
+
+        <div class="inv-form-field inv-form-field--full">
+            <label>Notas u Observaciones</label>
+            <input type="text" [(ngModel)]="formItem.notas" placeholder="Opcional..." class="inv-input" />
+        </div>
+    </div>
+
+    <ng-template pTemplate="footer">
+        <div class="flex justify-end gap-2">
+            <button type="button" class="inv-btn inv-btn--outline" (click)="dialogItem = false">Cancelar</button>
+            <button type="button" class="inv-btn inv-btn--dark" [disabled]="guardando || subiendoImagen" (click)="guardarItem()">
+                <i class="pi pi-check"></i>
+                <span>{{ esEdicionItem ? 'Guardar Cambios' : 'Registrar Ítem' }}</span>
+            </button>
+        </div>
+    </ng-template>
+</p-dialog>
+
+<!-- ============================================================================= -->
+<!-- MODAL 2: REGISTRAR MOVIMIENTO (ENTRADA / SALIDA / MERMA / TRASLADO)           -->
+<!-- ============================================================================= -->
+<p-dialog [(visible)]="dialogMovimiento" [modal]="true" [draggable]="false" [resizable]="false"
+    [style]="{ width: '540px', maxWidth: '96vw' }"
+    header="Registrar Movimiento de Inventario">
+    <div class="inv-form-grid">
+        <div class="inv-form-field inv-form-field--full">
+            <label>Tipo de Operación *</label>
+            <div class="inv-type-pills">
+                <button type="button" class="inv-type-pill" [class.inv-type-pill--emerald]="formMovimiento.tipo === 'entrada'"
+                    (click)="formMovimiento.tipo = 'entrada'; onCambioItemMovimiento()">
+                    ➕ Entrada / Compra
+                </button>
+                <button type="button" class="inv-type-pill" [class.inv-type-pill--amber]="formMovimiento.tipo === 'salida'"
+                    (click)="formMovimiento.tipo = 'salida'; onCambioItemMovimiento()">
+                    ➖ Salida / Consumo
+                </button>
+                <button type="button" class="inv-type-pill" [class.inv-type-pill--blue]="formMovimiento.tipo === 'traslado'"
+                    (click)="formMovimiento.tipo = 'traslado'; onCambioItemMovimiento()">
+                    🔁 Traslado
+                </button>
+                <button type="button" class="inv-type-pill" [class.inv-type-pill--rose]="formMovimiento.tipo === 'merma'"
+                    (click)="formMovimiento.tipo = 'merma'; onCambioItemMovimiento()">
+                    💥 Merma / Rotura
+                </button>
+            </div>
+        </div>
+
+        <div class="inv-form-field inv-form-field--full">
+            <label>Ítem (Insumo o Menaje) *</label>
+            <select [(ngModel)]="formMovimiento.iditem" (change)="onCambioItemMovimiento()" class="inv-input">
+                <option *ngFor="let it of items" [ngValue]="it.iditem">
+                    [{{ it.tipo === 'menaje' ? 'MENAJE' : 'INSUMO' }}] {{ it.nombre }} (Total: {{ it.stock_total }} {{ it.unidad }})
+                </option>
+            </select>
+        </div>
+
+        <div class="inv-form-field" *ngIf="formMovimiento.tipo === 'salida' || formMovimiento.tipo === 'merma' || formMovimiento.tipo === 'traslado'">
+            <label>Ubicación de Origen *</label>
+            <select [(ngModel)]="formMovimiento.idubicacion_origen" class="inv-input">
+                <option *ngFor="let u of ubicaciones" [ngValue]="u.idubicacion">
+                    {{ u.nombre }} (Disp: {{ itemSeleccionadoMov ? getStockEnUbicacion(itemSeleccionadoMov, u.idubicacion) : 0 }})
+                </option>
+            </select>
+        </div>
+
+        <div class="inv-form-field" *ngIf="formMovimiento.tipo === 'entrada' || formMovimiento.tipo === 'traslado'">
+            <label>Ubicación de Destino *</label>
+            <select [(ngModel)]="formMovimiento.idubicacion_destino" class="inv-input">
+                <option *ngFor="let u of ubicaciones" [ngValue]="u.idubicacion">{{ u.nombre }}</option>
+            </select>
+        </div>
+
+        <div class="inv-form-field">
+            <label>Cantidad ({{ itemSeleccionadoMov?.unidad || 'unidades' }}) *</label>
+            <input type="number" [(ngModel)]="formMovimiento.cantidad" min="0.1" step="1" class="inv-input font-bold" />
+        </div>
+
+        <div class="inv-form-field" *ngIf="formMovimiento.tipo === 'entrada'">
+            <label>Costo Unitario (S/)</label>
+            <input type="number" [(ngModel)]="formMovimiento.costo_unitario" min="0" step="0.5" class="inv-input" />
+        </div>
+
+        <div class="inv-form-field inv-form-field--full">
+            <label>Motivo / Detalle {{ formMovimiento.tipo === 'merma' ? '*' : '' }}</label>
+            <input type="text" [(ngModel)]="formMovimiento.motivo"
+                [placeholder]="formMovimiento.tipo === 'merma' ? 'Ej. 2 platos rotos en lavado / Leche vencida' : 'Ej. Compra mercado / Salida para cocina del día'"
+                class="inv-input" />
+        </div>
+
+        <div class="inv-form-field inv-form-field--full">
+            <label>Responsable</label>
+            <input type="text" [(ngModel)]="formMovimiento.responsable" class="inv-input" />
+        </div>
+    </div>
+
+    <ng-template pTemplate="footer">
+        <div class="flex justify-end gap-2">
+            <button type="button" class="inv-btn inv-btn--outline" (click)="dialogMovimiento = false">Cancelar</button>
+            <button type="button" class="inv-btn inv-btn--emerald" [disabled]="guardando" (click)="guardarMovimiento()">
+                <i class="pi pi-check"></i>
+                <span>Registrar Movimiento</span>
+            </button>
+        </div>
+    </ng-template>
+</p-dialog>
+
+<!-- ============================================================================= -->
+<!-- MODAL 3: CONTEO FÍSICO RÁPIDO POR UBICACIÓN                                   -->
+<!-- ============================================================================= -->
+<p-dialog [(visible)]="dialogConteo" [modal]="true" [draggable]="false" [resizable]="false"
+    [style]="{ width: '560px', maxWidth: '96vw' }"
+    header="Conteo Físico Rápido por Ubicación">
+    <div *ngIf="itemEnConteo" class="space-y-4">
+        <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-center gap-3">
+            <div class="inv-thumb" *ngIf="itemEnConteo.imagen">
+                <img [src]="itemEnConteo.imagen" [alt]="itemEnConteo.nombre" />
+            </div>
+            <div>
+                <div class="text-xs font-bold text-blue-700 uppercase">Actualizando existencias reales de:</div>
+                <div class="text-base font-extrabold text-slate-900">{{ itemEnConteo.nombre }}</div>
+                <div class="text-xs text-slate-600 mt-0.5">
+                    Escriba cuántos <strong>{{ itemEnConteo.unidad }}</strong> contó físicamente en cada área del restaurante.
+                </div>
+            </div>
+        </div>
+
+        <div class="space-y-2">
+            <div *ngFor="let ub of ubicaciones" class="inv-count-row">
+                <div>
+                    <div class="font-bold text-slate-800 text-sm flex items-center gap-1.5">
+                        <i [class]="ub.icono || 'pi pi-map-marker'" class="text-blue-600"></i>
+                        {{ ub.nombre }}
+                    </div>
+                    <span class="text-xs text-slate-500">En sistema: {{ getStockEnUbicacion(itemEnConteo, ub.idubicacion) }} {{ itemEnConteo.unidad }}</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <input type="number" [(ngModel)]="conteoCantidades[ub.idubicacion]" min="0" step="1"
+                        class="inv-input text-center font-bold" style="width: 100px;" />
+                    <span class="text-xs font-bold w-16 text-right"
+                        [ngClass]="{
+                            'text-emerald-600': getDiferenciaConteo(ub.idubicacion) > 0,
+                            'text-rose-600': getDiferenciaConteo(ub.idubicacion) < 0,
+                            'text-slate-400': getDiferenciaConteo(ub.idubicacion) === 0
+                        }">
+                        {{ getDiferenciaConteo(ub.idubicacion) > 0 ? '+' + getDiferenciaConteo(ub.idubicacion) : getDiferenciaConteo(ub.idubicacion) }}
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex justify-between items-center p-3 bg-slate-100 rounded-xl font-bold text-sm">
+            <span>Nuevo Total en el Restaurante:</span>
+            <span class="text-blue-700 text-base">{{ totalNuevoConteo }} {{ itemEnConteo.unidad }}</span>
+        </div>
+
+        <div class="inv-form-grid">
+            <div class="inv-form-field">
+                <label>Observación del Conteo</label>
+                <input type="text" [(ngModel)]="conteoObservacion" class="inv-input" />
+            </div>
+            <div class="inv-form-field">
+                <label>Responsable del Conteo</label>
+                <input type="text" [(ngModel)]="conteoResponsable" class="inv-input" />
+            </div>
+        </div>
+    </div>
+
+    <ng-template pTemplate="footer">
+        <div class="flex justify-end gap-2">
+            <button type="button" class="inv-btn inv-btn--outline" (click)="dialogConteo = false">Cancelar</button>
+            <button type="button" class="inv-btn inv-btn--blue" [disabled]="guardando" (click)="guardarConteoFisico()">
+                <i class="pi pi-save"></i>
+                <span>Guardar Conteo Físico</span>
+            </button>
+        </div>
+    </ng-template>
+</p-dialog>
+
+<!-- MODAL NUEVA UBICACIÓN -->
+<p-dialog [(visible)]="dialogNuevaUbicacion" [modal]="true" [style]="{ width: '420px' }" header="Agregar Ubicación">
+    <div class="space-y-3">
+        <div class="inv-form-field">
+            <label>Nombre de la Ubicación *</label>
+            <input type="text" [(ngModel)]="nuevaUbicacionNombre" placeholder="Ej. Terraza / Congeladora 2" class="inv-input" />
+        </div>
+        <div class="inv-form-field">
+            <label>Descripción</label>
+            <input type="text" [(ngModel)]="nuevaUbicacionDesc" placeholder="Descripción breve..." class="inv-input" />
+        </div>
+    </div>
+    <ng-template pTemplate="footer">
+        <button type="button" class="inv-btn inv-btn--outline" (click)="dialogNuevaUbicacion = false">Cancelar</button>
+        <button type="button" class="inv-btn inv-btn--dark" (click)="guardarNuevaUbicacion()">Guardar</button>
+    </ng-template>
+</p-dialog>
+
+<!-- MODAL NUEVA CATEGORÍA -->
+<p-dialog [(visible)]="dialogNuevaCategoria" [modal]="true" [style]="{ width: '420px' }" header="Agregar Categoría">
+    <div class="space-y-3">
+        <div class="inv-form-field">
+            <label>Nombre de la Categoría *</label>
+            <input type="text" [(ngModel)]="nuevaCategoriaNombre" placeholder="Ej. Congelados / Ollas" class="inv-input" />
+        </div>
+        <div class="inv-form-field">
+            <label>Aplica a</label>
+            <select [(ngModel)]="nuevaCategoriaTipo" class="inv-input">
+                <option value="insumo">Insumos de Almacén</option>
+                <option value="menaje">Menaje y Utensilios</option>
+                <option value="ambos">Ambos</option>
+            </select>
+        </div>
+    </div>
+    <ng-template pTemplate="footer">
+        <button type="button" class="inv-btn inv-btn--outline" (click)="dialogNuevaCategoria = false">Cancelar</button>
+        <button type="button" class="inv-btn inv-btn--dark" (click)="guardarNuevaCategoria()">Guardar</button>
+    </ng-template>
+</p-dialog>

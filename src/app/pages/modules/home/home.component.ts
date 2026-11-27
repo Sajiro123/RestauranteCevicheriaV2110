@@ -18,8 +18,6 @@ import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { jsPDF } from 'jspdf';
 import * as QRCode from 'qrcode';
 import { Popover } from 'primeng/popover';
-import { UniquePipe } from '../../../model/util/unique.pipe';
-import { OrderByPipe } from '../../../model/util/order-by.pipe';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { AuthService } from '../../../services/auth.service';
 import { Router } from '@angular/router';
@@ -27,11 +25,12 @@ import { SupabaseService } from '../../../services/supabase.service';
 import { EmpresaService, Empresa } from '../../service/empresa.service';
 import { ImpresoraService } from '../../service/impresora.service';
 import { environment } from '../../../../environments/environment';
+import { PlanoMesasComponent } from './plano-mesas/plano-mesas.component';
 
 @Component({
     selector: 'app-home',
     // Remove duplicate imports that are already in ImportsModule
-    imports: [CommonModule, ImportsModule, UniquePipe, OrderByPipe, FormsModule],
+    imports: [CommonModule, ImportsModule, FormsModule, PlanoMesasComponent],
     providers: [MessageService, ConfirmationService],
     templateUrl: './home.component.html',
     styleUrl: './home.component.scss'
@@ -53,15 +52,18 @@ export class HomeComponent {
     selectedMozo: any = null;
     private authSubscription: Subscription | undefined;
     private timeUpdateSubscription: Subscription | undefined;
+    private autoSyncSubscription: Subscription | undefined;
     private pedidoWhatsAppSub: Subscription | undefined;
     private seleccionarEImprimirSub: Subscription | undefined;
     private pedidosRealtimeChannel: any = null;
-
-    // Active orders (pedidos activos) state
-    entregandoPedidos: Set<number> = new Set();
-    pedidosExpandidos: Set<number> = new Set();
-    filtroPedidosActivos: 'todos' | 'mesas' | 'delivery' = 'todos';
-    busquedaPedidosActivos: string = '';
+    private pedidosSyncInFlight: Promise<void> | null = null;
+    private realtimeDebounceTimer: any = null;
+    private realtimeRetryTimer: any = null;
+    private readonly onVisibilityOrFocusSync = () => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            this.programarSyncPedidos(120);
+        }
+    };
 
     @ViewChild('responsableTextarea') responsableTextarea!: ElementRef;
     multiselectToppings: any[] = [];
@@ -144,11 +146,62 @@ export class HomeComponent {
     mesaSeleccionada: Mesa | null = null;
     pedido_mesa_status: boolean = false;
     isOrderViewActive: boolean = false;
-    isKeypadCollapsed: boolean = false;
+    isKeypadCollapsed: boolean = true;
     mobileActiveTab: 'platos' | 'pedido' = 'platos';
     activeTabIndex: number = 0;
     highlightToolbar: boolean = false;
     isDeliveryCollapsed: boolean = false;
+
+    // Catálogo en memoria y accesos rápidos de 1 toque (ordenados por ventas reales)
+    catalogoPlatos: any[] = [];
+    platosMasPedidos: any[] = [];
+    platoTaper: any | null = null;
+    frecuenciaPlatos: Record<number, number> = {};
+    categoriaFiltroActiva: 'top' | 'todos' | number = 'top';
+    cargandoCatalogo: boolean = false;
+    ultimoPlatoAgregadoId: number | null = null;
+    private feedbackPlatoTimeout: any = null;
+
+    readonly categoriasAccesoRapido: Array<{ id: 'top' | 'todos' | number; label: string; icono: string }> = [
+        { id: 'top', label: 'Más Pedidos', icono: 'pi pi-bolt' },
+        { id: 'todos', label: 'Todos', icono: 'pi pi-th-large' },
+        { id: 1, label: 'Dúos', icono: 'pi pi-star' },
+        { id: 3, label: 'Tríos', icono: 'pi pi-sparkles' },
+        { id: 2, label: 'Personales', icono: 'pi pi-user' },
+        { id: 4, label: 'Piqueos', icono: 'pi pi-compass' },
+        { id: 5, label: 'Bebidas', icono: 'pi pi-shop' },
+        { id: 7, label: 'Porciones', icono: 'pi pi-circle' },
+        { id: 6, label: 'Otros', icono: 'pi pi-ellipsis-h' }
+    ];
+
+    // Ranking semilla real obtenido del historial de ventas del restaurante
+    private readonly RANKING_SEMILLA_VENTAS: Record<number, number> = {
+        85: 135, // Taper
+        3: 102,  // Arroz con Marisco Duo (#52)
+        74: 98,  // Chicha Morada, Jora Jarra (#70)
+        8: 78,   // Arroz con Mariscos Trio (#60)
+        78: 52,  // Gaseosa 1/2 Litro (#65)
+        13: 46,  // Ceviche Clasico (#14)
+        65: 44,  // Chilcano de Pescado (#12)
+        79: 41,  // Gaseosa 1 Litro (#66)
+        104: 40, // Chaufa Trio Ceviche Chicharron (#61)
+        2: 31,   // Chicharron de Pescado Duo (#55)
+        4: 29,   // Chaufa de Marisco Duo (#53)
+        82: 27,  // Pilsen (#76)
+        23: 26,  // Chicharron de Pescado (#26)
+        14: 24,  // Ceviche Mixto (#16)
+        70: 24,  // Leche Tigre + Chicharron Pota (#57)
+        1: 21,   // Chicharron De Pota Duo (#56)
+        28: 21,  // Jalea Mixta (#23)
+        87: 20,  // Chaufa Pescado Menu (#1)
+        10: 20,  // Trio Mixto (#62)
+        86: 19,  // Botella de Agua (#75)
+        61: 19,  // Leche de Tigre a lo Macho (#7)
+        7: 19,   // Causa Trio Arroz Marisco (#63)
+        5: 18,   // Chaufa de Pescado Duo (#54)
+        71: 18,  // Causa Langostino + Ceviche (#58)
+        80: 18   // Gaseosa 1 1/2 Litro (#67)
+    };
 
     numeroPlato: number | null = null;
     comentarios: string = '';
@@ -312,6 +365,7 @@ export class HomeComponent {
                         if (this.cajaAbierta) {
                             this.cargarMesas();
                             this.ListarToppings();
+                            this.cargarCatalogoYPopulares();
                             var Trabajadores_Array = this.AperturaHoy[0].trabajadores.split(',').map((id: string) => parseInt(id.trim()));
                             // Filter mozos to only include those in Trabajadores_Array
                             if (this.mozos && this.mozos.length > 0) {
@@ -331,6 +385,21 @@ export class HomeComponent {
             // Force change detection every 30 seconds to update the active order timers
             this.cd.detectChanges();
         });
+
+        // Respaldo automático cada 5s por si el WebSocket se suspende entre dispositivos (celulares/2do piso)
+        this.autoSyncSubscription = interval(5000).subscribe(() => {
+            if (this.cajaAbierta && (typeof document === 'undefined' || document.visibilityState === 'visible')) {
+                this.sincronizarPedidosSilencioso();
+            }
+        });
+
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', this.onVisibilityOrFocusSync);
+        }
+        if (typeof window !== 'undefined') {
+            window.addEventListener('focus', this.onVisibilityOrFocusSync);
+            window.addEventListener('online', this.onVisibilityOrFocusSync);
+        }
 
         // Escuchar nuevo pedido de WhatsApp para actualizar la lista de pedidos en tiempo real
         this.pedidoWhatsAppSub = this.PedidoService.nuevoPedidoWhatsApp$.subscribe(async (nuevoPedido) => {
@@ -370,6 +439,22 @@ export class HomeComponent {
         if (this.timeUpdateSubscription) {
             this.timeUpdateSubscription.unsubscribe();
         }
+        if (this.autoSyncSubscription) {
+            this.autoSyncSubscription.unsubscribe();
+        }
+        if (this.realtimeDebounceTimer) {
+            clearTimeout(this.realtimeDebounceTimer);
+        }
+        if (this.realtimeRetryTimer) {
+            clearTimeout(this.realtimeRetryTimer);
+        }
+        if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', this.onVisibilityOrFocusSync);
+        }
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('focus', this.onVisibilityOrFocusSync);
+            window.removeEventListener('online', this.onVisibilityOrFocusSync);
+        }
         if (this.pedidoWhatsAppSub) {
             this.pedidoWhatsAppSub.unsubscribe();
         }
@@ -383,29 +468,76 @@ export class HomeComponent {
         }
     }
 
+    private programarSyncPedidos(delayMs: number = 150): void {
+        if (!this.cajaAbierta) return;
+        if (this.realtimeDebounceTimer) {
+            clearTimeout(this.realtimeDebounceTimer);
+        }
+        this.realtimeDebounceTimer = setTimeout(() => {
+            this.realtimeDebounceTimer = null;
+            this.sincronizarPedidosSilencioso();
+        }, delayMs);
+    }
+
+    private async sincronizarPedidosSilencioso(): Promise<void> {
+        if (!this.cajaAbierta) return;
+        await this.ListarPedidos(true);
+    }
+
+    private notificarCambioPedidosGlobal(mesa?: any): void {
+        if (!this.pedidosRealtimeChannel) return;
+        try {
+            this.pedidosRealtimeChannel.send({
+                type: 'broadcast',
+                event: 'pedido-sync',
+                payload: { mesa: mesa ?? null, ts: Date.now() }
+            });
+        } catch {
+            // ignore broadcast errors
+        }
+    }
+
     private iniciarRealtimePedidos(): void {
+        if (this.pedidosRealtimeChannel) {
+            try {
+                this.supabaseService.client.removeChannel(this.pedidosRealtimeChannel);
+            } catch {}
+            this.pedidosRealtimeChannel = null;
+        }
         try {
             this.pedidosRealtimeChannel = this.supabaseService.client
-                .channel('realtime-pedidos-home-global')
+                .channel('realtime-pedidos-home-global', {
+                    config: { broadcast: { self: false } }
+                })
                 .on(
                     'postgres_changes',
                     { event: '*', schema: 'public', table: 'pedido' },
-                    async (payload: any) => {
-                        console.log('Sincronización Realtime (pedido):', payload.eventType, payload.new?.idpedido || payload.old?.idpedido);
-                        await this.ListarPedidos();
-                        this.cd.detectChanges();
+                    () => {
+                        this.programarSyncPedidos(150);
                     }
                 )
                 .on(
                     'postgres_changes',
                     { event: '*', schema: 'public', table: 'pedidodetalle' },
-                    async (payload: any) => {
-                        console.log('Sincronización Realtime (pedidodetalle):', payload.eventType);
-                        await this.ListarPedidos();
-                        this.cd.detectChanges();
+                    () => {
+                        this.programarSyncPedidos(250);
                     }
                 )
-                .subscribe();
+                .on(
+                    'broadcast',
+                    { event: 'pedido-sync' },
+                    () => {
+                        this.programarSyncPedidos(100);
+                    }
+                )
+                .subscribe((status: string) => {
+                    if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') && !this.realtimeRetryTimer) {
+                        this.realtimeRetryTimer = setTimeout(() => {
+                            this.realtimeRetryTimer = null;
+                            this.iniciarRealtimePedidos();
+                        }, 4000);
+                    }
+                });
         } catch (err) {
             console.error('Error suscribiendo realtime de pedidos:', err);
         }
@@ -484,6 +616,7 @@ export class HomeComponent {
         this.Pedido_cobrar.idpedido = NuevoPedido.idpedido;
         if (total_ingresado == NuevoPedido.total) {
             this.PedidoService.CobrarPedido(this.Pedido_cobrar).subscribe((response) => {
+                this.notificarCambioPedidosGlobal(NuevoPedido.mesa);
                 this.LimpiarNuevoPedido();
                 this.cargarMesas();
                 this.Cobrar_Dialog = false;
@@ -551,27 +684,46 @@ export class HomeComponent {
     }
 
     ListarPedidoNumeroCalculadora() {
+        if (this.numeroPlato === null || this.numeroPlato === undefined) return;
+        const codigo = String(this.numeroPlato).trim();
+        if (!codigo) return;
+
+        // 1. Búsqueda instantánea en memoria (0ms)
+        if (this.catalogoPlatos.length > 0) {
+            const match = this.catalogoPlatos.find((p) => String(p.numero_carta) === codigo);
+            if (match) {
+                this.numeroPlato = null;
+                this.agregarProducto(match, true);
+                return;
+            }
+            this.messageService.add({
+                severity: 'warn',
+                summary: 'Código no encontrado',
+                detail: `No existe ningún plato activo con código de carta #${codigo}.`,
+                life: 2500
+            });
+            return;
+        }
+
+        // 2. Respaldo en red si aún no cargó el catálogo
         this.PedidoService.BuscarPlatoSearch(this.numeroPlato, 'numero_carta').subscribe(
             (response) => {
                 if (response.success) {
-                    if (response.data) {
+                    if (response.data && response.data.length > 0) {
                         this.numeroPlato = null;
-                        this.cd.detectChanges(); // Forzar detección de cambios
-                        response.data[0].cantidad = 1; // Inicializar cantidad en 1
-                        response.data[0].total = response.data[0].preciounitario; // Inicializar cantidad en 1
-                        response.data[0].lugarpedido = '0'; // Inicializar cantidad en 1
-                        response.data[0].idtoppings = [{ idtoppings: 0, nombre: '' }]; // Inicializar toppings
-                        this.NuevoPedido.pedidodetalle.push(response.data[0]);
+                        this.agregarProducto(response.data[0], true);
                     } else {
-                        this.messageService.add({ severity: 'warn', summary: 'Error', detail: 'No contiene informaciòn la consulta BuscarPlatoSearch' });
+                        this.messageService.add({
+                            severity: 'warn',
+                            summary: 'Código no encontrado',
+                            detail: `No existe ningún plato activo con código #${codigo}.`,
+                            life: 2500
+                        });
                     }
-                } else {
-                    alert('Hubo un problema al conectar con el servidor');
                 }
             },
             (error) => {
                 console.error('Error al intentar consultar', error);
-                alert('Hubo un problema al conectar con el servidor');
             }
         );
     }
@@ -808,49 +960,314 @@ export class HomeComponent {
             }
         );
     }
-    BuscarPlatoSearchText(buscarPlato: string) {
-        this.PedidoService.BuscarPlatoSearch(buscarPlato, 'nombre').subscribe((response) => {
-            if (response.success) {
-                if (response.data) {
-                    // Construir el HTML para cada fila y agregarlo a la tabla
-                    const table = document.getElementById('listarPlatos');
-                    if (table) {
-                        response.data.forEach((element: any) => {
-                            const tr = document.createElement('tr');
-                            tr.onclick = (event) => {
-                                this.agregarProducto(element, true);
-                            };
-                            tr.className = 'border-b border-slate-100 hover:bg-blue-50/60 active:bg-blue-100/60 cursor-pointer transition-colors group';
-                            tr.innerHTML = `
-                                <td class="py-2.5 px-3">
-                                    <div class="font-bold text-slate-800 text-xs sm:text-sm leading-snug group-hover:text-blue-700 transition-colors">
-                                        ${element.nombre || ''}
-                                    </div>
-                                    <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-wider mt-0.5">
-                                        Carta: ${element.numero_carta || 'S/N'}
-                                    </div>
-                                </td>
-                                <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                                    <div class="inline-flex items-center justify-center bg-blue-50 text-blue-700 font-black text-xs sm:text-sm px-2.5 py-1 rounded-lg border border-blue-100 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                                        S/ ${element.preciounitario || '0.00'}
-                                    </div>
-                                </td>
-                            `;
-                            table.appendChild(tr);
-                        });
+    async cargarCatalogoYPopulares(forceRefresh: boolean = false): Promise<void> {
+        const CACHE_KEY = 'willy_catalogo_rapido_v2';
+
+        if (!forceRefresh && this.catalogoPlatos.length === 0) {
+            try {
+                const raw = localStorage.getItem(CACHE_KEY);
+                if (raw) {
+                    const cached = JSON.parse(raw);
+                    if (Array.isArray(cached?.productos) && cached.productos.length > 0) {
+                        this.frecuenciaPlatos = cached.frecuencia || {};
+                        this.procesarCatalogoPlatos(cached.productos);
                     }
                 }
+            } catch {}
+        }
+
+        if (this.cargandoCatalogo) return;
+        this.cargandoCatalogo = true;
+
+        try {
+            const [prodRes, frecReal] = await Promise.all([
+                this.supabaseService.getProductos(),
+                this.supabaseService.getFrecuenciaProductos(1500)
+            ]);
+
+            if (prodRes.success && Array.isArray(prodRes.data)) {
+                const tieneHistorial = Object.keys(frecReal).length > 0;
+                this.frecuenciaPlatos = tieneHistorial ? frecReal : { ...this.RANKING_SEMILLA_VENTAS };
+                this.procesarCatalogoPlatos(prodRes.data);
+
+                try {
+                    localStorage.setItem(
+                        CACHE_KEY,
+                        JSON.stringify({
+                            productos: prodRes.data,
+                            frecuencia: this.frecuenciaPlatos,
+                            updatedAt: Date.now()
+                        })
+                    );
+                } catch {}
             }
+        } catch (err) {
+            console.warn('Error cargando catálogo rápido de platos:', err);
+        } finally {
+            this.cargandoCatalogo = false;
+            this.cd.detectChanges();
+        }
+    }
+
+    private getScorePopularidad(idproducto: number): number {
+        const real = this.frecuenciaPlatos[idproducto] || 0;
+        const semilla = this.RANKING_SEMILLA_VENTAS[idproducto] || 0;
+        return real > 0 ? real * 10 + semilla * 0.1 : semilla;
+    }
+
+    private procesarCatalogoPlatos(lista: any[]): void {
+        const ordenados = [...lista].sort((a, b) => {
+            const diff = this.getScorePopularidad(Number(b.idproducto)) - this.getScorePopularidad(Number(a.idproducto));
+            if (diff !== 0) return diff;
+            return String(a.nombre || '').localeCompare(String(b.nombre || ''));
+        });
+
+        this.catalogoPlatos = ordenados;
+        this.platoTaper =
+            ordenados.find(
+                (p) =>
+                    Number(p.idproducto) === 85 ||
+                    String(p.nombre || '').trim().toLowerCase() === 'taper'
+            ) || null;
+
+        this.platosMasPedidos = ordenados
+            .filter((p) => !this.platoTaper || Number(p.idproducto) !== Number(this.platoTaper.idproducto))
+            .slice(0, 14);
+    }
+
+    private normalizarTextoBusqueda(texto: string): string {
+        return String(texto || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\b1\.5\s*l\b|\b1\s*1\/2\s*l\b/g, '1 1/2 litro')
+            .replace(/\b1\s*l\b/g, '1 litro')
+            .replace(/\bmedio\s*litro\b|\b0\.5\s*l\b/g, '1/2 litro')
+            .replace(/[,+]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    private tokenCoincide(haystackNorm: string, word: string): boolean {
+        if (haystackNorm.includes(word)) return true;
+        // Tolerar singular/plural en español (ej. "mariscos" <-> "marisco")
+        if (word.length >= 4 && word.endsWith('s')) {
+            const singular = word.slice(0, -1);
+            if (haystackNorm.includes(singular)) return true;
+        }
+        if (word.length >= 5 && word.endsWith('es')) {
+            const singularEs = word.slice(0, -2);
+            if (haystackNorm.includes(singularEs)) return true;
+        }
+        return false;
+    }
+
+    get platosFiltrados(): any[] {
+        const queryRaw = String(this.buscarPlato || '').trim();
+        let base = this.catalogoPlatos;
+
+        if (!queryRaw) {
+            if (this.categoriaFiltroActiva === 'top') {
+                return this.platosMasPedidos;
+            }
+            if (typeof this.categoriaFiltroActiva === 'number') {
+                return base.filter((p) => Number(p.idcategoria) === this.categoriaFiltroActiva);
+            }
+            return base;
+        }
+
+        // Si escribe un número puro, priorizar coincidencia por número de carta
+        if (/^\d+$/.test(queryRaw)) {
+            const exactos = base.filter((p) => String(p.numero_carta) === queryRaw);
+            const parciales = base.filter(
+                (p) =>
+                    String(p.numero_carta) !== queryRaw &&
+                    (String(p.numero_carta || '').includes(queryRaw) ||
+                        this.normalizarTextoBusqueda(p.nombre).includes(queryRaw))
+            );
+            return [...exactos, ...parciales];
+        }
+
+        const words = this.normalizarTextoBusqueda(queryRaw)
+            .split(' ')
+            .filter((w) => w.length > 0);
+
+        return base.filter((p) => {
+            const searchable = this.normalizarTextoBusqueda(
+                `${p.nombre || ''} ${p.acronimo || ''} ${p.categoria?.nombre || ''} ${p.numero_carta || ''}`
+            );
+            return words.every((w) => this.tokenCoincide(searchable, w));
         });
     }
-    agregarProducto(element: any, arg1: boolean) {
-        this.cd.detectChanges(); // Forzar detección de cambios
+
+    seleccionarCategoriaRapida(catId: 'top' | 'todos' | number): void {
+        this.categoriaFiltroActiva = catId;
+        if (this.buscarPlato) {
+            this.buscarPlato = '';
+        }
+    }
+
+    getCategoriaCorto(plato: any): string {
+        const idCat = Number(plato?.idcategoria);
+        switch (idCat) {
+            case 1: return 'Dúo';
+            case 2: return 'Personal';
+            case 3: return 'Trío';
+            case 4: return 'Piqueo';
+            case 5: return 'Bebida';
+            case 6: return 'Otros';
+            case 7: return 'Porci\u00f3n';
+            default: return plato?.categoria?.nombre || 'Carta';
+        }
+    }
+
+    get esAdministrador(): boolean {
+        let user: any = this.authService.getCurrentUser();
+        if (!user) {
+            try {
+                user = JSON.parse(localStorage.getItem('currentUser') || 'null');
+            } catch {
+                user = null;
+            }
+        }
+        if (!user) return false;
+        const rol = String(user.rolNombre || user.rol || user.rolCodigo || '').toLowerCase();
+        return Number(user.idperfil) === 1 || !!user.esSuperadmin || !!user.esPropietario || rol.includes('admin');
+    }
+
+    /** Lista filtrada únicamente con pedidos activos de Delivery (mesa === 0), sin duplicados y del más reciente al más antiguo. */
+    get pedidosDelivery(): any[] {
+        if (!Array.isArray(this.Pedidos) || this.Pedidos.length === 0) return [];
+        const vistos = new Set<any>();
+        const unicos: any[] = [];
+        for (const p of this.Pedidos) {
+            if (!p) continue;
+            const esMesaCero = Number((p as any).mesa) === 0 && String((p as any).mesa).trim() !== '';
+            const activo = (p as any).estado === undefined || (p as any).estado == 1 || p.estado === true;
+            if (!esMesaCero || !activo) continue;
+            if (vistos.has(p.idpedido)) continue;
+            vistos.add(p.idpedido);
+            unicos.push(p);
+        }
+        return unicos.sort((a, b) => Number(b.idpedido || 0) - Number(a.idpedido || 0));
+    }
+
+    getTotalPedidoItem(pedido: any): string {
+        if (!pedido) return '0.00';
+        if (pedido.total != null && Number(pedido.total) > 0) {
+            return Number(pedido.total).toFixed(2);
+        }
+        const detalles = Array.isArray(pedido.pedidodetalle) ? pedido.pedidodetalle : [];
+        const sum = detalles.reduce((acc: number, d: any) => acc + (Number(d?.cantidad) || 0) * (Number(d?.precioU ?? d?.preciounitario) || 0), 0);
+        return sum.toFixed(2);
+    }
+
+    getUnidadesPedidoItem(pedido: any): number {
+        const detalles = Array.isArray(pedido?.pedidodetalle) ? pedido.pedidodetalle : [];
+        return detalles.reduce((acc: number, d: any) => acc + (Number(d?.cantidad) || 0), 0);
+    }
+
+    getTiempoPedidoItem(pedido: any): string {
+        if (pedido?.created_at) {
+            const createdTime = new Date(pedido.created_at);
+            if (!isNaN(createdTime.getTime())) {
+                const diffMinutes = Math.max(0, Math.floor((Date.now() - createdTime.getTime()) / 60000));
+                if (diffMinutes < 60) return `${diffMinutes} min`;
+                const h = Math.floor(diffMinutes / 60);
+                const m = diffMinutes % 60;
+                return m > 0 ? `${h}h ${m}m` : `${h}h`;
+            }
+        }
+        return pedido?.pedido_hora || '';
+    }
+
+    /** Total de unidades (platos) de todos los pedidos de la cuenta de la mesa. */
+    getUnidadesCuenta(pedidos: any[]): number {
+        return (pedidos || []).reduce(
+            (acc: number, p: any) =>
+                acc + (p?.pedidodetalle || []).reduce((s: number, d: any) => s + (Number(d?.cantidad) || 0), 0),
+            0
+        );
+    }
+
+    getCantidadProductoEnPedido(idproducto: number): number {
+        if (!idproducto || !this.NuevoPedido?.pedidodetalle) return 0;
+        return this.NuevoPedido.pedidodetalle
+            .filter((d) => Number(d.idproducto) === Number(idproducto) && Number(d.total) > 0)
+            .reduce((sum, d) => sum + (Number(d.cantidad) || 0), 0);
+    }
+
+    getTotalUnidadesPedido(): number {
+        if (!this.NuevoPedido?.pedidodetalle) return 0;
+        return this.NuevoPedido.pedidodetalle
+            .filter((d) => Number(d.idproducto) > 0 && Number(d.total) > 0)
+            .reduce((sum, d) => sum + (Number(d.cantidad) || 0), 0);
+    }
+
+    restarProductoRapido(idproducto: number, event: Event): void {
+        event.stopPropagation();
+        if (!this.NuevoPedido?.pedidodetalle) return;
+        // Buscar la última línea de este producto en el pedido actual
+        for (let i = this.NuevoPedido.pedidodetalle.length - 1; i >= 0; i--) {
+            const item = this.NuevoPedido.pedidodetalle[i];
+            if (Number(item.idproducto) === Number(idproducto) && Number(item.total) > 0) {
+                if (item.cantidad > 1) {
+                    item.cantidad--;
+                    item.total = item.cantidad * item.preciounitario;
+                } else {
+                    this.NuevoPedido.pedidodetalle.splice(i, 1);
+                }
+                this.cd.detectChanges();
+                return;
+            }
+        }
+    }
+
+    BuscarPlatoSearchText(buscarPlato: string) {
+        if (!buscarPlato || buscarPlato.trim() === '') {
+            this.buscarPlato = '';
+            this.categoriaFiltroActiva = 'top';
+        } else {
+            this.buscarPlato = buscarPlato;
+        }
+        if (this.catalogoPlatos.length === 0) {
+            this.cargarCatalogoYPopulares();
+        }
+        this.cd.detectChanges();
+    }
+
+    agregarProducto(element: any, arg1: boolean = true) {
+        if (!element || !element.idproducto) return;
+
+        const precio = Number(element.preciounitario) || 0;
+        const esTaperOBebida =
+            Number(element.idproducto) === 85 ||
+            Number(element.idcategoria) === 5 ||
+            String(element.nombre || '').trim().toLowerCase() === 'taper';
+
+        // Para Taper o Bebidas sin personalización previa, acumular cantidad en una sola línea limpia
+        if (esTaperOBebida && this.NuevoPedido?.pedidodetalle) {
+            const existente = this.NuevoPedido.pedidodetalle.find(
+                (d) =>
+                    Number(d.idproducto) === Number(element.idproducto) &&
+                    Number(d.total) > 0 &&
+                    (!d.idtoppings || d.idtoppings.every((t: any) => !t.idtoppings || t.idtoppings === 0))
+            );
+            if (existente) {
+                existente.cantidad = (Number(existente.cantidad) || 1) + 1;
+                existente.total = existente.cantidad * existente.preciounitario;
+                this.dispararFeedbackPlato(Number(element.idproducto));
+                this.cd.detectChanges();
+                return;
+            }
+        }
+
         this.NuevoPedido.pedidodetalle.push({
-            nombre: element.acronimo || '',
+            nombre: element.acronimo || element.nombre || '',
             idproducto: element.idproducto || 0,
-            preciounitario: element.preciounitario || 0,
+            preciounitario: precio,
             cantidad: 1,
-            total: element.preciounitario || 0,
+            total: precio,
             pedido_estado: undefined,
             lugarpedido: '0',
             idpedido: 0,
@@ -858,6 +1275,20 @@ export class HomeComponent {
             id_created_at: undefined,
             idpedidodetalle: 0
         });
+
+        this.dispararFeedbackPlato(Number(element.idproducto));
+        this.cd.detectChanges();
+    }
+
+    private dispararFeedbackPlato(idproducto: number): void {
+        this.ultimoPlatoAgregadoId = idproducto;
+        if (this.feedbackPlatoTimeout) {
+            clearTimeout(this.feedbackPlatoTimeout);
+        }
+        this.feedbackPlatoTimeout = setTimeout(() => {
+            this.ultimoPlatoAgregadoId = null;
+            this.cd.detectChanges();
+        }, 420);
     }
     returntoMesas() {
         this.isOrderViewActive = false;
@@ -934,6 +1365,7 @@ export class HomeComponent {
             });
 
             // 3️⃣ Refrescamos las mesas y mostramos mensaje
+            this.notificarCambioPedidosGlobal(this.mesaSeleccionada?.numero);
             await this.cargarMesas();
 
             setTimeout(() => {
@@ -1011,6 +1443,7 @@ export class HomeComponent {
             return;
         }
         (await this.PedidoService.deletePedido(this.NuevoPedido.idpedido, this.motivo, this.responsable)).subscribe((response) => {
+            this.notificarCambioPedidosGlobal(this.mesaSeleccionada?.numero);
             this.LimpiarNuevoPedido();
             this.cargarMesas();
             this.mesaSeleccionada = null;
@@ -1073,8 +1506,9 @@ export class HomeComponent {
                 return;
             }
 
-            // 🛡️ Protección contra pedidos duplicados en una misma mesa
+            // 🛡️ Protección contra pedidos duplicados en una misma mesa (sincroniza antes con BD)
             if (this.mesaSeleccionada.numero != '0') {
+                await this.ListarPedidos(true);
                 const pedidoExistente = this.Pedidos.find((p) => String(p.mesa).trim() === String(this.mesaSeleccionada?.numero).trim() && ((p as any).estado == 1 || p.estado === true));
                 if (pedidoExistente) {
                     this.messageService.add({
@@ -1142,6 +1576,7 @@ export class HomeComponent {
                         sessionStorage.setItem('pedidos_wa_silenciados', JSON.stringify(silenciados));
                     } catch {}
                 }
+                this.notificarCambioPedidosGlobal(this.mesaSeleccionada.numero);
                 await this.cargarMesas();
                 setTimeout(() => {
                     this.isLoading = false;
@@ -1395,40 +1830,75 @@ export class HomeComponent {
         }
     }
 
-    async ListarPedidos(): Promise<void> {
-        return new Promise((resolve) => {
-            this.Pedidos = [];
+    async ListarPedidos(silencioso: boolean = false): Promise<void> {
+        if (this.pedidosSyncInFlight) {
+            return this.pedidosSyncInFlight;
+        }
+
+        const run = new Promise<void>((resolve) => {
             this.PedidoService.ListarPedidosMesa().subscribe({
                 next: (response) => {
                     if (response.success) {
                         this.Pedidos = response.data || [];
-                        if (this.Pedidos.length > 0) {
-                            Object.values(this.estadomesa).forEach((element: any) => {
-                                if (element.mesa != 0) {
-                                    const hayPedido = this.Pedidos.some((pedido: any) => String(pedido.mesa).trim() === String(element.mesa).trim() && (pedido.estado === '1' || pedido.estado === 1));
-                                    element.value = hayPedido ? 1 : 0;
-                                }
-                            });
-                        } else {
-                            Object.values(this.estadomesa).forEach((element: any) => {
-                                element.value = 0;
-                            });
+                        Object.values(this.estadomesa).forEach((element: any) => {
+                            if (element.mesa != 0) {
+                                const hayPedido = this.Pedidos.some(
+                                    (pedido: any) =>
+                                        String(pedido.mesa).trim() === String(element.mesa).trim() &&
+                                        (pedido.estado == 1 || pedido.estado === true)
+                                );
+                                element.value = hayPedido ? 1 : 0;
+                            }
+                        });
+                        if (this.Pedidos.length === 0 && !this.isOrderViewActive) {
                             this.LimpiarNuevoPedido();
                         }
+
+                        // Si está viendo la cuenta de una mesa abierta, mantenerla sincronizada con otros dispositivos
+                        if (!this.isOrderViewActive && this.mesaSeleccionada && this.pedido_mesa_status) {
+                            const num = String(this.mesaSeleccionada.numero).trim();
+                            if (num !== '0') {
+                                const activo = this.estadomesa?.[num]?.value === 1;
+                                if (activo) {
+                                    this.hydrateNuevoPedido(num, true, this.mesaSeleccionada);
+                                } else {
+                                    this.mesaSeleccionada = null;
+                                    this.pedido_mesa_status = false;
+                                    this.LimpiarNuevoPedido();
+                                }
+                            } else if (this.NuevoPedido?.idpedido) {
+                                const existeDelivery = this.Pedidos.some(
+                                    (p: any) => Number(p.idpedido) === Number(this.NuevoPedido.idpedido) && (p.estado == 1 || p.estado === true)
+                                );
+                                if (!existeDelivery) {
+                                    this.mesaSeleccionada = null;
+                                    this.pedido_mesa_status = false;
+                                    this.LimpiarNuevoPedido();
+                                }
+                            }
+                        }
+
                         this.estadomesa = { ...this.estadomesa };
                         this.cd.detectChanges();
-                    } else {
+                    } else if (!silencioso) {
                         this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Error al consultar los pedidos de las mesas', life: 3000 });
                     }
                     resolve();
                 },
                 error: (error) => {
                     console.error('Error al intentar consultar', error);
-                    this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Hubo un problema al conectar con el servidor', life: 3000 });
+                    if (!silencioso) {
+                        this.messageService.add({ severity: 'error', summary: 'Error', detail: 'Hubo un problema al conectar con el servidor', life: 3000 });
+                    }
                     resolve();
                 }
             });
+        }).finally(() => {
+            this.pedidosSyncInFlight = null;
         });
+
+        this.pedidosSyncInFlight = run;
+        return run;
     }
 
     getTiempoTranscurrido(numeroMesa: string): string {
@@ -1452,128 +1922,6 @@ export class HomeComponent {
         }, 0);
     }
 
-    isEntregando(idpedido: number): boolean {
-        return this.entregandoPedidos.has(idpedido);
-    }
-
-    setFiltroPedidosActivos(filtro: 'todos' | 'mesas' | 'delivery'): void {
-        this.filtroPedidosActivos = filtro;
-    }
-
-    getTotalActiveOrdersCount(): number {
-        if (!this.Pedidos || this.Pedidos.length === 0) return 0;
-        const unique = _.uniqBy(this.Pedidos, 'idpedido');
-        return unique.filter((p: any) => p.estado_cocina != 1).length;
-    }
-
-    getMesasActiveOrdersCount(): number {
-        if (!this.Pedidos || this.Pedidos.length === 0) return 0;
-        const unique = _.uniqBy(this.Pedidos, 'idpedido');
-        return unique.filter((p: any) => p.estado_cocina != 1 && p.mesa != '0').length;
-    }
-
-    getDeliveryActiveOrdersCount(): number {
-        if (!this.Pedidos || this.Pedidos.length === 0) return 0;
-        const unique = _.uniqBy(this.Pedidos, 'idpedido');
-        return unique.filter((p: any) => p.estado_cocina != 1 && p.mesa == '0').length;
-    }
-
-    /**
-     * Get unique active orders for the active orders section.
-     * Groups by idpedido, filters out delivered orders (estado_cocina = 1),
-     * applies tab filter and search filter, sorts by created_at (oldest first).
-     */
-    getActiveUniqueOrders(): Pedido[] {
-        if (!this.Pedidos || this.Pedidos.length === 0) return [];
-
-        let uniqueOrders = _.uniqBy(this.Pedidos, 'idpedido');
-        uniqueOrders = uniqueOrders.filter((pedido: any) => pedido.estado_cocina != 1);
-
-        if (this.filtroPedidosActivos === 'mesas') {
-            uniqueOrders = uniqueOrders.filter((p: any) => p.mesa != '0');
-        } else if (this.filtroPedidosActivos === 'delivery') {
-            uniqueOrders = uniqueOrders.filter((p: any) => p.mesa == '0');
-        }
-
-        if (this.busquedaPedidosActivos && this.busquedaPedidosActivos.trim() !== '') {
-            const query = this.busquedaPedidosActivos.trim().toLowerCase();
-            uniqueOrders = uniqueOrders.filter((p: any) => {
-                const mesa = String(p.mesa || '').toLowerCase();
-                const mozo = String(p.persona?.nombres || '').toLowerCase();
-                const cliente = String(p.cliente || '').toLowerCase();
-                const idpedido = String(p.idpedido || '').toLowerCase();
-                const tienePlato = p.pedidodetalle?.some((d: any) =>
-                    String(d.producto?.nombre || d.nombre || '')
-                        .toLowerCase()
-                        .includes(query)
-                );
-                return mesa.includes(query) || mozo.includes(query) || cliente.includes(query) || idpedido.includes(query) || tienePlato;
-            });
-        }
-
-        uniqueOrders.sort((a: any, b: any) => {
-            const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
-            const dateB = b.created_at ? new Date(b.created_at).getTime() : 0;
-            return dateA - dateB;
-        });
-
-        return uniqueOrders;
-    }
-
-    /**
-     * Get elapsed time for a specific order based on its created_at
-     */
-    getTiempoTranscurridoPedido(createdAt: string): number {
-        if (!createdAt) return 0;
-        const parseable = createdAt.includes('T') ? createdAt : createdAt.replace(' ', 'T');
-        const createdTime = new Date(parseable);
-        const currentTime = new Date();
-        const diffMs = currentTime.getTime() - createdTime.getTime();
-        const diffMinutes = Math.floor(diffMs / 60000);
-        return diffMinutes >= 0 ? diffMinutes : 0;
-    }
-
-    getTiempoBadgeClass(createdAt: string): string {
-        const min = this.getTiempoTranscurridoPedido(createdAt);
-        if (min >= 30) {
-            return 'bg-red-600 text-white animate-pulse border border-red-300 shadow-sm';
-        } else if (min >= 15) {
-            return 'bg-amber-500 text-white border border-amber-300 shadow-sm';
-        } else {
-            return 'bg-emerald-600 text-white border border-emerald-400 shadow-sm';
-        }
-    }
-
-    getTiempoEstadoLabel(createdAt: string): string {
-        const min = this.getTiempoTranscurridoPedido(createdAt);
-        if (min >= 30) {
-            return '¡Demorado!';
-        } else if (min >= 15) {
-            return 'En espera';
-        } else {
-            return 'A tiempo';
-        }
-    }
-
-    getToppingsList(toppings: any): string[] {
-        if (!toppings) return [];
-        if (Array.isArray(toppings)) {
-            return toppings.map((t: any) => (typeof t === 'object' ? t.nombre || '' : String(t))).filter(Boolean);
-        }
-        const tStr = String(toppings).trim();
-        if (!tStr || tStr === '0') return [];
-        const ids = tStr
-            .split(',')
-            .map((id: string) => id.trim())
-            .filter((id: string) => id !== '' && id !== '0');
-        return ids
-            .map((id: string) => {
-                const found = this.multiselectToppings.find((t: any) => String(t.idtoppings) === id);
-                return found ? found.nombre : '';
-            })
-            .filter(Boolean);
-    }
-
     irAMesaDePedido(pedido: any): void {
         if (!pedido) return;
         if (pedido.mesa == '0') {
@@ -1585,11 +1933,6 @@ export class HomeComponent {
             }
         }
         window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-
-    imprimirComandaDesdeCard(pedido: any): void {
-        if (!pedido) return;
-        this.generateCocinaPDFCard(pedido);
     }
 
     generateCocinaPDFCard(pedido: any): void {
@@ -1650,78 +1993,6 @@ export class HomeComponent {
         });
     }
 
-    imprimirTicketDesdeCard(pedido: any): void {
-        if (!pedido) return;
-        this.generatePDF(pedido);
-    }
-
-    toggleExpandirPedido(idpedido: number): void {
-        if (!idpedido) return;
-        if (this.pedidosExpandidos.has(idpedido)) {
-            this.pedidosExpandidos.delete(idpedido);
-        } else {
-            this.pedidosExpandidos.add(idpedido);
-        }
-    }
-
-    isPedidoExpandido(idpedido: number): boolean {
-        return !!idpedido && this.pedidosExpandidos.has(idpedido);
-    }
-
-    entregarPedido(pedido: any): void {
-        if (!pedido || !pedido.idpedido) return;
-        if (this.entregandoPedidos.has(pedido.idpedido)) return;
-
-        this.entregandoPedidos.add(pedido.idpedido);
-
-        this.PedidoService.updateEstadoCocina(pedido.idpedido, 1).subscribe({
-            next: async (response) => {
-                pedido.estado_cocina = 1;
-                if (this.Pedidos && this.Pedidos.length > 0) {
-                    this.Pedidos.forEach((p: any) => {
-                        if (p.idpedido === pedido.idpedido) {
-                            p.estado_cocina = 1;
-                        }
-                    });
-                }
-                this.entregandoPedidos.delete(pedido.idpedido);
-                this.cd.detectChanges();
-
-                const mesaLabel = pedido.mesa == '0' ? 'Delivery' : `Mesa ${pedido.mesa}`;
-                this.messageService.add({
-                    severity: 'success',
-                    summary: '¡Pedido Entregado!',
-                    detail: `Pedido #${pedido.idpedido} (${mesaLabel}) marcado como entregado`,
-                    life: 3000
-                });
-
-                await this.cargarMesas();
-                this.cd.detectChanges();
-            },
-            error: (err) => {
-                this.entregandoPedidos.delete(pedido.idpedido);
-                this.cd.detectChanges();
-                console.error('Error al marcar pedido como entregado:', err);
-                this.messageService.add({
-                    severity: 'error',
-                    summary: 'Error',
-                    detail: 'No se pudo marcar como entregado',
-                    life: 3000
-                });
-            }
-        });
-    }
-
-    /**
-     * Trigger the delete modal from the active orders card
-     */
-    eliminarPedidoDesdeCard(pedido: any): void {
-        this.NuevoPedido.idpedido = pedido.idpedido;
-        this.eliminarPedidoDialog = true;
-        this.motivo = '';
-        this.responsable = '';
-    }
-
     pagarTodo(metodo: 'efectivo' | 'visa' | 'yape' | 'plin') {
         // Reiniciar todos
         this.Pedido_cobrar.efectivo = 0;
@@ -1771,9 +2042,9 @@ export class HomeComponent {
         this.LimpiarNuevoPedido(false);
 
         // Switch to appropriate tab based on the table's floor
-        if (mesa.piso === '1') {
+        if (String(mesa.piso) === '1') {
             this.activeTabIndex = 0;
-        } else if (mesa.piso === '2') {
+        } else if (String(mesa.piso) === '2') {
             this.activeTabIndex = 1;
         }
 
@@ -1854,9 +2125,6 @@ export class HomeComponent {
 
         if (this.pedido_mesa_status) {
             this.hydrateNuevoPedido(mesa.numero, this.pedido_mesa_status, this.mesaSeleccionada);
-            if (typeof window !== 'undefined' && window.innerWidth < 1440 && String(mesa.numero) !== '0') {
-                this.isDeliveryCollapsed = true;
-            }
         }
 
         // Fix: Ensure timeout callback properly handles component state
@@ -2579,6 +2847,7 @@ export class HomeComponent {
                     this.moveTableDialog = false;
 
                     // Refresh the view
+                    this.notificarCambioPedidosGlobal(this.targetMesa?.numero);
                     this.cargarMesas();
 
                     this.messageService.add({
@@ -2665,15 +2934,22 @@ export class HomeComponent {
         if (esDelivery) {
             badgeH = input.cliente && input.cliente.trim() ? 18 : 15;
         } else if (esMixto) {
-            let itemLinesCount = 0;
+            let llevarContentH = 0;
             itemsLlevar.forEach((elem: any) => {
-                const cant = elem.cantidad || 1;
                 const nom = (elem.producto?.nombre || elem.nombre || 'PLATO').toUpperCase();
-                const txt = `* ${cant}x ${nom}`;
-                const lines = Math.ceil(txt.length / 28) || 1;
-                itemLinesCount += lines;
+                const lines = Math.ceil(nom.length / 16) || 1;
+                llevarContentH += Math.max(lines * 5.2, 5.5) + 1.5;
+                if (elem.toppings && elem.toppings != '0') {
+                    const tCount = elem.toppings
+                        .toString()
+                        .split(',')
+                        .map((id: string) => id.trim())
+                        .filter((id: string) => id !== '' && id !== '0').length;
+                    llevarContentH += tCount * 4;
+                }
             });
-            badgeH = 15 + itemLinesCount * 4.2;
+            // Bloque 1 (PEDIDOS PARA LLEVAR grande) + separación corte (8mm) + Bloque 2 (MESA grande 15mm)
+            badgeH = (12 + llevarContentH) + 8 + 15;
         } else if (itemsMesa.length === 0 && itemsLlevar.length > 0) {
             badgeH = 16;
         } else {
@@ -2877,9 +3153,9 @@ export class HomeComponent {
         // ═══════════════════════════════════════════════════════════════
         doc.setLineWidth(0.8);
         doc.setDrawColor(0, 0, 0);
-        doc.roundedRect(5, y, 70, badgeH, 2.5, 2.5, 'S');
 
         if (esDelivery) {
+            doc.roundedRect(5, y, 70, badgeH, 2.5, 2.5, 'S');
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(13);
             doc.text('PARA LLEVAR / DELIVERY', centerX, y + 6, { align: 'center' });
@@ -2888,37 +3164,95 @@ export class HomeComponent {
                 doc.setFontSize(9);
                 doc.text(`Cliente: ${input.cliente.trim()}`, centerX, y + 11.5, { align: 'center' });
             }
+            y += badgeH + 4;
         } else if (esMixto) {
-            // ── PEDIDO MIXTO: Mesa en grande + Platos a empacar en táper ──
+            // ── PEDIDO MIXTO PARTIDO EN DOS: 1) MESA X (sin pedidos) + separación + 2) PEDIDOS PARA LLEVAR (debajo de la mesa, grande con detalle) ──
+            // Parte 1: Recuadro MESA grande SIN mostrar los pedidos
+            const mesaBoxH = 15;
+            doc.setLineWidth(0.8);
+            doc.roundedRect(5, y, 70, mesaBoxH, 2.5, 2.5, 'S');
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(15);
-            doc.text(`MESA  ${input.mesa}  (MIXTO)`, centerX, y + 6, { align: 'center' });
+            doc.setFontSize(20);
+            doc.text(`MESA  ${input.mesa}`, centerX, y + 10, { align: 'center' });
 
-            // Línea divisoria interna dentro del recuadro
+            // Separación visible para partir/cortar en dos
+            y += mesaBoxH + 4;
             doc.setLineWidth(0.35);
-            doc.line(8, y + 8, 72, y + 8);
+            doc.setLineDashPattern([2, 1.5], 0);
+            doc.line(5, y, 75, y);
+            doc.setLineDashPattern([], 0);
+            y += 4;
 
-            // Título de alerta de táper
+            // Parte 2 (debajo de la mesa): Recuadro PEDIDOS PARA LLEVAR en grande con su detalle
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(8);
-            doc.text('EMPACAR EN TÁPER (LLEVAR):', 8, y + 11.8);
+            doc.setFontSize(11.5);
 
-            // Detalle de cada plato para llevar
-            let currItemY = y + 15.6;
-            itemsLlevar.forEach((elem: any) => {
+            const llevarRenderItems = itemsLlevar.map((elem: any) => {
                 const cant = elem.cantidad || 1;
                 const prodNom = (elem.producto?.nombre || elem.nombre || 'PLATO').toUpperCase();
-                const itemTxt = `* ${cant}x ${prodNom}`;
-                const lines = doc.splitTextToSize(itemTxt, 64);
-                doc.setFont('helvetica', 'bold');
-                doc.setFontSize(8.5);
-                lines.forEach((l: string) => {
-                    doc.text(l, 8, currItemY);
-                    currItemY += 4.2;
-                });
+                const nameLines = doc.splitTextToSize(prodNom, 52);
+                const toppingNames: string[] = [];
+                if (elem.toppings && elem.toppings != '0') {
+                    elem.toppings
+                        .toString()
+                        .split(',')
+                        .map((id: string) => id.trim())
+                        .filter((id: string) => id !== '' && id !== '0')
+                        .forEach((tid: string) => {
+                            const topping = this.multiselectToppings.find((t: any) => t.idtoppings == tid);
+                            if (topping) toppingNames.push(topping.nombre.trim().toUpperCase());
+                        });
+                }
+                return { cant, nameLines, toppingNames };
             });
+
+            let llevarContentH = 0;
+            llevarRenderItems.forEach((item) => {
+                llevarContentH += Math.max(item.nameLines.length * 5.0, 5.4) + 1.5;
+                llevarContentH += item.toppingNames.length * 4.0;
+            });
+
+            const llevarBoxH = 11.5 + llevarContentH + 2;
+
+            doc.setLineWidth(0.8);
+            doc.roundedRect(5, y, 70, llevarBoxH, 2.5, 2.5, 'S');
+            doc.setFillColor(20, 20, 20);
+            doc.roundedRect(5, y, 70, 7.5, 2, 2, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(12.5);
+            doc.text('PEDIDOS PARA LLEVAR', centerX, y + 5.2, { align: 'center' });
+            doc.setTextColor(0, 0, 0);
+
+            let currItemY = y + 12.2;
+            llevarRenderItems.forEach((item) => {
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(12.5);
+                doc.text(`${item.cant}x`, 8, currItemY);
+
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(11.5);
+                item.nameLines.forEach((line: string, idx: number) => {
+                    doc.text(line, 18, currItemY + idx * 5.0);
+                });
+
+                currItemY += Math.max(item.nameLines.length * 5.0, 5.4);
+
+                if (item.toppingNames.length > 0) {
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(9);
+                    item.toppingNames.forEach((tName) => {
+                        doc.text(`* ${tName}`, 18, currItemY);
+                        currItemY += 4.0;
+                    });
+                }
+                currItemY += 1.5;
+            });
+
+            y += llevarBoxH + 4;
         } else if (itemsMesa.length === 0 && itemsLlevar.length > 0) {
             // Mesa pero todo el pedido es para llevar
+            doc.roundedRect(5, y, 70, badgeH, 2.5, 2.5, 'S');
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(15);
             doc.text(`MESA  ${input.mesa}`, centerX, y + 6, { align: 'center' });
@@ -2926,13 +3260,15 @@ export class HomeComponent {
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(9);
             doc.text('TODO PARA LLEVAR (TÁPER)', centerX, y + 12, { align: 'center' });
+            y += badgeH + 4;
         } else {
             // 100% Salón
+            doc.roundedRect(5, y, 70, badgeH, 2.5, 2.5, 'S');
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(20);
             doc.text(`MESA  ${input.mesa}`, centerX, y + 9.5, { align: 'center' });
+            y += badgeH + 4;
         }
-        y += badgeH + 4;
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.5);
@@ -3250,38 +3586,35 @@ export class HomeComponent {
         e = e || window.event;
         const keyboardEvent = e as KeyboardEvent;
         if (keyboardEvent.keyCode === 13) {
-            const table = document.getElementById('listarPlatos');
-            if (table) {
-                table.innerHTML = '';
+            const q = String(buscarPlato || '').trim();
+            if (q && /^\d+$/.test(q)) {
+                const exacto = this.catalogoPlatos.find((p) => String(p.numero_carta) === q);
+                if (exacto) {
+                    this.agregarProducto(exacto, true);
+                    this.buscarPlato = '';
+                    return false;
+                }
+            } else if (q && this.platosFiltrados.length === 1) {
+                this.agregarProducto(this.platosFiltrados[0], true);
+                this.buscarPlato = '';
+                return false;
             }
-            this.BuscarPlatoSearchText(buscarPlato);
         }
         return true;
     }
 
     onBuscarPlatoChange(value: string) {
-        if (value.length > 4) {
-            const table = document.getElementById('listarPlatos');
-            if (table) {
-                table.innerHTML = '';
-            }
-            this.BuscarPlatoSearchText(value);
-        } else if (value.length === 0) {
-            const table = document.getElementById('listarPlatos');
-            if (table) {
-                table.innerHTML = '';
-            }
-            this.BuscarPlatoSearchText('');
+        this.buscarPlato = value;
+        if (this.catalogoPlatos.length === 0) {
+            this.cargarCatalogoYPopulares();
         }
     }
 
     quickSearchPlato(term: string) {
         this.buscarPlato = term;
-        const table = document.getElementById('listarPlatos');
-        if (table) {
-            table.innerHTML = '';
+        if (!term) {
+            this.categoriaFiltroActiva = 'top';
         }
-        this.BuscarPlatoSearchText(term);
     }
 
     AddKeyPressCalculator(e: Event | undefined, buscarPlato: string) {
@@ -3688,7 +4021,7 @@ export class HomeComponent {
         const apiA4Url = this.obtenerUrlApiFallback(item, 'a4');
 
         const rawTicket = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_ticket || item.archivos?.pdf) || apiTicketUrl;
-        const rawA4 = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_a4 || item.archivos?.pdf) || apiA4Url;
+        const rawA4 = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_a4) || apiA4Url;
         const rawXml = this.supabaseService.normalizarUrlSegura(item.archivos?.xml);
 
         const pdfTicketPreferido = rawTicket.includes('supabase.co') ? apiTicketUrl : rawTicket;
@@ -3715,6 +4048,11 @@ export class HomeComponent {
         this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-ticket.pdf`, pdfTicketPreferido, 'application/pdf').then((urlSubida) => {
             if (urlSubida && this.whatsappComprobanteActual && this.whatsappComprobanteActual.numero === numComp) {
                 this.whatsappComprobanteActual.pdfUrl = urlSubida;
+            }
+        });
+        this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-a4.pdf`, pdfA4Preferido, 'application/pdf').then((urlSubidaA4) => {
+            if (urlSubidaA4 && this.whatsappComprobanteActual && this.whatsappComprobanteActual.numero === numComp) {
+                this.whatsappComprobanteActual.pdfA4Url = urlSubidaA4;
             }
         });
         if (rawXml && !rawXml.includes('supabase.co')) {
@@ -3772,7 +4110,7 @@ export class HomeComponent {
         const apiTicketUrl = this.obtenerUrlApiFallback(item, 'ticket');
         const apiA4Url = this.obtenerUrlApiFallback(item, 'a4');
         const rawTicket = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_ticket || item.archivos?.pdf) || apiTicketUrl;
-        const rawA4 = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_a4 || item.archivos?.pdf) || apiA4Url;
+        const rawA4 = this.supabaseService.normalizarUrlSegura(item.archivos?.pdf_a4) || apiA4Url;
         const rawXml = this.supabaseService.normalizarUrlSegura(item.archivos?.xml);
 
         const pdfTicketPreferido = rawTicket.includes('supabase.co') ? apiTicketUrl : rawTicket;
@@ -3791,6 +4129,11 @@ export class HomeComponent {
         this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-ticket.pdf`, pdfTicketPreferido, 'application/pdf').then((urlSubida) => {
             if (urlSubida && this.whatsappComprobanteActual && this.whatsappComprobanteActual.numero === numComp) {
                 this.whatsappComprobanteActual.pdfUrl = urlSubida;
+            }
+        });
+        this.supabaseService.subirComprobanteDesdeUrl(`pdf/${numComp}-a4.pdf`, pdfA4Preferido, 'application/pdf').then((urlSubidaA4) => {
+            if (urlSubidaA4 && this.whatsappComprobanteActual && this.whatsappComprobanteActual.numero === numComp) {
+                this.whatsappComprobanteActual.pdfA4Url = urlSubidaA4;
             }
         });
         if (rawXml && !rawXml.includes('supabase.co')) {
@@ -3844,12 +4187,10 @@ export class HomeComponent {
         const cliente = comp.cliente || 'Estimado(a) Cliente';
         const total = comp.total ? Number(comp.total).toFixed(2) : '';
 
-        const formatoActual = this.formatoComprobante === 'a4' ? 'A4' : 'Ticket 80mm';
+        const formatoActual = 'A4';
 
-        // Usar URL verificada (Supabase si subió con éxito, o endpoint HTTPS de sunat-api)
-        const pdfLink = this.formatoComprobante === 'a4'
-            ? (comp.pdfA4Url || comp.pdfUrl)
-            : (comp.pdfUrl || comp.pdfA4Url);
+        // Enviar siempre el PDF en formato A4 por WhatsApp (con respaldo a Ticket si faltara)
+        const pdfLink = comp.pdfA4Url || comp.pdfUrl;
         const xmlLink = comp.xmlUrl || '';
 
         let msg = `¡Hola *${cliente}*! 👋\n`;
@@ -4005,5 +4346,26 @@ export class HomeComponent {
         const n = parseInt(numero, 10);
         const map = piso === '2' ? this.FLOOR2_ROW : this.FLOOR1_ROW;
         return (map[n] ?? 'auto').toString();
+    }
+
+    // ─── Integración con el Editor Visual del Plano de Mesas ─────────────────
+
+    getTiempoMesaBound = (numero: string): string => this.getTiempoTranscurrido(numero);
+
+    getTotalMesaBound = (numero: string): string => this.getTotalMesa(numero);
+
+    onPlanoEditModeChange(editing: boolean): void {
+        if (editing && (this.mesaSeleccionada || this.pedido_mesa_status)) {
+            this.returntoMesas();
+        }
+        if (editing && typeof window !== 'undefined' && window.innerWidth < 1366) {
+            this.isDeliveryCollapsed = true;
+        }
+        this.cd.detectChanges();
+    }
+
+    async onPlanoMesasChanged(): Promise<void> {
+        await this.cargarMesas();
+        this.cd.detectChanges();
     }
 }

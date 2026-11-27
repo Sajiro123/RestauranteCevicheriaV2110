@@ -32,6 +32,7 @@ export const appRoutes: Routes = [
             { path: 'empresa', loadChildren: () => import('./pages/modules/empresa/empresa.routes'), canActivate: [AuthGuard] },
             { path: 'asistencia', loadChildren: () => import('./pages/modules/asistencia/asistencia.routes'), canActivate: [AuthGuard] },
             { path: 'planilla', loadComponent: () => import('./pages/modules/planilla/planilla.component').then(m => m.PlanillaComponent), canActivate: [AuthGuard] },
+            { path: 'inventario', loadChildren: () => import('./pages/modules/inventario/inventario.routes'), canActivate: [AuthGuard] },
 
         ]
     },

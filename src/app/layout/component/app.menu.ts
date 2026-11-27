@@ -66,7 +66,10 @@ export class AppMenu {
             // Use cached menu data
             try {
                 menuData = JSON.parse(storedMenuData);
-                console.log('Using cached menu data from localStorage');
+                const hasInventario = Array.isArray(menuData) && menuData.some((m: any) => String(m?.menu?.ruta || '').toLowerCase().includes('inventario'));
+                if (!hasInventario && idperfil) {
+                    menuData = await this.fetchMenuData(idperfil);
+                }
             } catch (error) {
                 console.error('Error parsing stored menu data:', error);
                 // Fallback to fetching from service
@@ -79,6 +82,27 @@ export class AppMenu {
 
         // Process menu data into tree structure
         const menuItems = this.buildMenuTree(menuData);
+
+        // Asegurar que la opción "Inventario" esté visible para los perfiles con acceso a Configuración / Admin
+        const yaTieneInventario = menuItems.some((it) =>
+            String(it.routerLink?.[0] || '').toLowerCase().replace(/^\//, '') === 'inventario'
+        );
+        const tienePermisoConfig =
+            idperfil === 1 ||
+            menuItems.some((it) => {
+                const r = String(it.routerLink?.[0] || '').toLowerCase().replace(/^\//, '');
+                return r === 'configuracion' || r === 'reportes';
+            });
+
+        if (!yaTieneInventario && tienePermisoConfig) {
+            menuItems.push({
+                label: 'Inventario',
+                icon: 'pi pi-box',
+                routerLink: ['inventario'],
+                items: []
+            });
+        }
+
         console.log('Processed menu items:', menuItems);
 
         this.model = [

@@ -29,6 +29,73 @@ export class SupabaseService {
         return { success: !error, data, error };
     }
 
+    async getAllMesasRaw() {
+        const { data, error } = await this.supabase.from('mesa').select('*').is('deleted', null).order('numero');
+
+        return { success: !error, data, error };
+    }
+
+    async createOrReactivateMesa(numero: number, piso: number) {
+        const { data: existing, error: lookupError } = await this.supabase
+            .from('mesa')
+            .select('*')
+            .eq('numero', numero)
+            .is('deleted', null)
+            .maybeSingle();
+
+        if (lookupError) {
+            return { success: false, data: null, error: lookupError };
+        }
+
+        if (existing) {
+            if (String(existing.estado) === '1') {
+                return {
+                    success: false,
+                    data: existing,
+                    error: { message: `Ya existe la Mesa ${numero} activa en el Piso ${existing.piso}.` }
+                };
+            }
+            const { data, error } = await this.supabase
+                .from('mesa')
+                .update({ estado: '1', piso })
+                .eq('idmesa', existing.idmesa)
+                .select()
+                .single();
+
+            return { success: !error, data, error };
+        }
+
+        const { data, error } = await this.supabase
+            .from('mesa')
+            .insert({ numero, piso, estado: '1' })
+            .select()
+            .single();
+
+        return { success: !error, data, error };
+    }
+
+    async updateMesa(idmesa: number, changes: { numero?: number; piso?: number; estado?: string }) {
+        const { data, error } = await this.supabase
+            .from('mesa')
+            .update(changes)
+            .eq('idmesa', idmesa)
+            .select()
+            .single();
+
+        return { success: !error, data, error };
+    }
+
+    async deactivateMesa(idmesa: number) {
+        const { data, error } = await this.supabase
+            .from('mesa')
+            .update({ estado: '0' })
+            .eq('idmesa', idmesa)
+            .select()
+            .single();
+
+        return { success: !error, data, error };
+    }
+
     async updateMesaEstado(numero: string, estado: number) {
         const { data, error } = await this.supabase.from('mesa').update({ estado }).eq('numero', numero).is('deleted', null);
 
@@ -50,6 +117,37 @@ export class SupabaseService {
             .order('nombre');
 
         return { success: !error, data, error };
+    }
+
+    /**
+     * Calcula la frecuencia real de ventas por idproducto a partir de los últimos
+     * detalles de pedido registrados para ordenar los accesos rápidos del POS.
+     */
+    async getFrecuenciaProductos(limitDetalles: number = 1500): Promise<Record<number, number>> {
+        try {
+            const { data, error } = await this.supabase
+                .from('pedidodetalle')
+                .select('idproducto, cantidad')
+                .is('deleted', null)
+                .order('idpedidodetalle', { ascending: false })
+                .limit(limitDetalles);
+
+            if (error || !Array.isArray(data)) {
+                return {};
+            }
+
+            const conteo: Record<number, number> = {};
+            for (const row of data) {
+                const id = Number(row.idproducto);
+                if (!id || id <= 0) continue;
+                // Ponderar apariciones en pedidos + unidades vendidas
+                const cant = Math.max(1, Number(row.cantidad) || 1);
+                conteo[id] = (conteo[id] || 0) + 1 + Math.min(cant, 5) * 0.25;
+            }
+            return conteo;
+        } catch {
+            return {};
+        }
     }
 
     async searchProductos(searchTerm: string, type: string) {

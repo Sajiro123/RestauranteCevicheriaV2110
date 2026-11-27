@@ -1,0 +1,615 @@
+<div class="plano-shell" [class.plano-shell--editing]="isEditMode" [class.plano-shell--compact]="isCompactView">
+
+    <!-- ═══ CABECERA DE PISOS + CONTROLES DE EDICIÓN ═══ -->
+    <header class="plano-header">
+        <div class="plano-tabs" role="tablist" aria-label="Pisos del restaurante">
+            <button type="button" role="tab" class="plano-tab"
+                [class.plano-tab--active]="activeTabIndex === 0"
+                [attr.aria-selected]="activeTabIndex === 0"
+                (click)="seleccionarPiso(0)">
+                <i class="pi pi-building plano-tab__icon"></i>
+                <span>Primer Piso</span>
+                <span class="plano-tab__count">{{ getMesasDePiso('1').length }}</span>
+                <span class="plano-tab__occ" *ngIf="getOcupadasCount('1') > 0"
+                    [pTooltip]="getOcupadasCount('1') + ' mesa(s) ocupada(s)'" tooltipPosition="bottom">
+                    {{ getOcupadasCount('1') }}
+                </span>
+            </button>
+
+            <button type="button" role="tab" class="plano-tab"
+                [class.plano-tab--active]="activeTabIndex === 1"
+                [attr.aria-selected]="activeTabIndex === 1"
+                (click)="seleccionarPiso(1)">
+                <i class="pi pi-arrow-up-right plano-tab__icon"></i>
+                <span>Segundo Piso</span>
+                <span class="plano-tab__count">{{ getMesasDePiso('2').length }}</span>
+                <span class="plano-tab__occ" *ngIf="getOcupadasCount('2') > 0"
+                    [pTooltip]="getOcupadasCount('2') + ' mesa(s) ocupada(s)'" tooltipPosition="bottom">
+                    {{ getOcupadasCount('2') }}
+                </span>
+            </button>
+        </div>
+
+        <!-- Acciones derechas -->
+        <div class="plano-header-actions">
+            <!-- Toggle plano/lista solo visible en móvil -->
+            <button *ngIf="!isEditMode" type="button" class="plano-btn plano-btn--ghost plano-mobile-only"
+                (click)="mostrarPlanoEnMovil = !mostrarPlanoEnMovil">
+                <i [class]="mostrarPlanoEnMovil ? 'pi pi-th-large' : 'pi pi-map'"></i>
+                <span>{{ mostrarPlanoEnMovil ? 'Lista' : 'Plano' }}</span>
+            </button>
+
+            <!-- Botón entrar a modo edición (solo perfil Administrador) -->
+            <button *ngIf="canEdit && !isEditMode" type="button" class="plano-btn plano-btn--edit"
+                (click)="activarModoEdicion()"
+                pTooltip="Mover mesas, agregar cocina, baño o divisiones" tooltipPosition="bottom">
+                <i class="pi pi-pencil"></i>
+                <span>Editar plano</span>
+            </button>
+
+            <!-- Controles activos en modo edición -->
+            <ng-container *ngIf="canEdit && isEditMode">
+                <span class="plano-sync-pill"
+                    [class.plano-sync-pill--local]="modoLocalFallback"
+                    [pTooltip]="modoLocalFallback ? 'Guardado en navegador (ejecuta la migración plano_salon en Supabase para sincronizar en red)' : 'Sincronizado con Supabase'"
+                    tooltipPosition="bottom">
+                    <i [class]="modoLocalFallback ? 'pi pi-desktop' : 'pi pi-cloud'"></i>
+                    <span class="hidden sm:inline">{{ modoLocalFallback ? 'Local' : 'Nube' }}</span>
+                </span>
+
+                <button type="button" class="plano-btn plano-btn--toggle"
+                    [class.plano-btn--toggle-on]="snapToGrid"
+                    (click)="snapToGrid = !snapToGrid"
+                    pTooltip="Ajustar automáticamente a la cuadrícula" tooltipPosition="bottom">
+                    <i class="pi pi-table"></i>
+                    <span class="hidden md:inline">Cuadrícula</span>
+                </button>
+
+                <button type="button" class="plano-btn plano-btn--ghost"
+                    (click)="confirmarRestablecerPiso()"
+                    pTooltip="Restablecer distribución original de este piso" tooltipPosition="bottom">
+                    <i class="pi pi-refresh"></i>
+                    <span class="hidden md:inline">Restablecer</span>
+                </button>
+
+                <button type="button" class="plano-btn plano-btn--cancel"
+                    (click)="cancelarModoEdicion()" [disabled]="isSaving">
+                    <i class="pi pi-times"></i>
+                    <span>Cancelar</span>
+                </button>
+
+                <button type="button" class="plano-btn plano-btn--save"
+                    [class.plano-btn--save-dirty]="hasUnsavedChanges"
+                    (click)="guardarPlano()" [disabled]="isSaving">
+                    <i [class]="isSaving ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
+                    <span>{{ isSaving ? 'Guardando...' : (hasUnsavedChanges ? 'Guardar cambios' : 'Guardar plano') }}</span>
+                </button>
+            </ng-container>
+        </div>
+    </header>
+
+    <!-- ═══ PALETA DE ELEMENTOS ARQUITECTÓNICOS (SOLO EN MODO EDICIÓN) ═══ -->
+    <section class="plano-palette" *ngIf="isEditMode" aria-label="Paleta de elementos del plano">
+        <div class="plano-palette__meta">
+            <span class="plano-palette__dot"></span>
+            <span class="plano-palette__title">
+                Editando {{ currentPiso === '1' ? 'Primer Piso' : 'Segundo Piso' }}
+            </span>
+            <span class="plano-palette__hint hidden xl:inline">
+                Arrastra cajas al recuadro o haz clic para añadir · Usa las esquinas para redimensionar
+            </span>
+        </div>
+
+        <div class="plano-palette__items">
+            <button *ngFor="let item of paletteItems" type="button"
+                class="palette-chip"
+                [class.palette-chip--mesa]="item.tipo === 'mesa'"
+                [class.palette-chip--active]="item.tipo === 'mesa' && mostrarFormNuevaMesa"
+                draggable="true"
+                (dragstart)="onPaletteDragStart(item, $event)"
+                (dragend)="onPaletteDragEnd()"
+                (click)="onPaletteItemClick(item)"
+                [pTooltip]="item.subtitulo + ' (clic o arrastrar)'"
+                tooltipPosition="bottom">
+                <i [class]="item.icono"></i>
+                <span>{{ item.titulo }}</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- ═══ FORMULARIO RÁPIDO: AGREGAR NUEVA MESA ═══ -->
+    <section class="plano-inspector plano-inspector--new-mesa" *ngIf="isEditMode && mostrarFormNuevaMesa">
+        <div class="inspector-group">
+            <span class="inspector-badge inspector-badge--mesa">
+                <i class="pi pi-plus-circle"></i>
+                Nueva mesa · Piso {{ currentPiso }}
+            </span>
+        </div>
+
+        <div class="inspector-group">
+            <label class="inspector-label" for="nuevaMesaNumInput">Número</label>
+            <input id="nuevaMesaNumInput" type="number" min="1" max="999"
+                class="inspector-input inspector-input--num"
+                [(ngModel)]="nuevaMesaNumero"
+                (keydown.enter)="confirmarCrearNuevaMesa()" />
+        </div>
+
+        <div class="inspector-group">
+            <span class="inspector-label">Sillas / Forma</span>
+            <div class="inspector-segmented">
+                <button *ngFor="let p of presetsMesa; let idx = index" type="button"
+                    class="inspector-seg-btn"
+                    [class.inspector-seg-btn--active]="nuevaMesaPresetIdx === idx"
+                    (click)="nuevaMesaPresetIdx = idx">
+                    {{ p.label }}
+                </button>
+            </div>
+        </div>
+
+        <div class="inspector-actions">
+            <button type="button" class="plano-btn plano-btn--save plano-btn--sm"
+                (click)="confirmarCrearNuevaMesa()" [disabled]="isMutatingMesa">
+                <i [class]="isMutatingMesa ? 'pi pi-spin pi-spinner' : 'pi pi-plus'"></i>
+                <span>Crear mesa</span>
+            </button>
+            <button type="button" class="plano-btn plano-btn--ghost plano-btn--sm"
+                (click)="mostrarFormNuevaMesa = false">
+                <i class="pi pi-times"></i>
+            </button>
+        </div>
+    </section>
+
+    <!-- ═══ INSPECTOR CONTEXTUAL: MESA SELECCIONADA ═══ -->
+    <section class="plano-inspector" *ngIf="isEditMode && selectedMesaObj && selectedMesaLayout">
+        <div class="inspector-group">
+            <span class="inspector-badge inspector-badge--mesa">
+                <i class="pi pi-th-large"></i>
+                Mesa {{ selectedMesaObj.numero }}
+            </span>
+        </div>
+
+        <div class="inspector-group">
+            <label class="inspector-label" for="editMesaNumInput">N°</label>
+            <input id="editMesaNumInput" type="number" min="1" max="999"
+                class="inspector-input inspector-input--num"
+                [(ngModel)]="editMesaNumeroDraft"
+                (keydown.enter)="actualizarNumeroMesaSeleccionada()" />
+            <button *ngIf="isNumeroMesaCambiado()"
+                type="button" class="plano-btn plano-btn--save plano-btn--sm"
+                (click)="actualizarNumeroMesaSeleccionada()" [disabled]="isMutatingMesa">
+                Aplicar
+            </button>
+        </div>
+
+        <div class="inspector-group">
+            <label class="inspector-label" for="editMesaTagInput">Etiqueta</label>
+            <input id="editMesaTagInput" type="text" maxlength="16"
+                placeholder="Ej: VIP, Ventana"
+                class="inspector-input inspector-input--text"
+                [(ngModel)]="selectedMesaLayout.etiqueta"
+                (ngModelChange)="marcarModificado()" />
+        </div>
+
+        <div class="inspector-group">
+            <span class="inspector-label">Piso</span>
+            <div class="inspector-segmented">
+                <button type="button" class="inspector-seg-btn"
+                    [class.inspector-seg-btn--active]="currentPiso === '1'"
+                    (click)="moverMesaAOtroPiso('1')" [disabled]="isMutatingMesa">
+                    1°
+                </button>
+                <button type="button" class="inspector-seg-btn"
+                    [class.inspector-seg-btn--active]="currentPiso === '2'"
+                    (click)="moverMesaAOtroPiso('2')" [disabled]="isMutatingMesa">
+                    2°
+                </button>
+            </div>
+        </div>
+
+        <div class="inspector-group">
+            <span class="inspector-label">Sillas</span>
+            <div class="inspector-segmented">
+                <button *ngFor="let p of presetsMesa" type="button"
+                    class="inspector-seg-btn"
+                    [class.inspector-seg-btn--active]="selectedMesaLayout.forma === p.forma && selectedMesaLayout.sillas === p.sillas"
+                    (click)="aplicarPresetMesa(p)">
+                    {{ p.label }}
+                </button>
+            </div>
+        </div>
+
+        <div class="inspector-actions">
+            <button type="button" class="plano-btn plano-btn--ghost plano-btn--sm"
+                (click)="rotarMesaSeleccionada()" pTooltip="Rotar 90°" tooltipPosition="bottom">
+                <i class="pi pi-sync"></i>
+                <span>Rotar</span>
+            </button>
+            <button type="button" class="plano-btn plano-btn--danger plano-btn--sm"
+                (click)="confirmarEliminarMesaSeleccionada()" [disabled]="isMutatingMesa"
+                pTooltip="Quitar mesa del salón" tooltipPosition="bottom">
+                <i class="pi pi-trash"></i>
+                <span>Quitar</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- ═══ INSPECTOR CONTEXTUAL: ELEMENTO ARQUITECTÓNICO SELECCIONADO ═══ -->
+    <section class="plano-inspector" *ngIf="isEditMode && selectedElemento">
+        <div class="inspector-group">
+            <span class="inspector-badge inspector-badge--arch">
+                <i class="pi pi-box"></i>
+                {{ selectedElemento.tipo | uppercase }}
+            </span>
+        </div>
+
+        <div class="inspector-group">
+            <label class="inspector-label" for="editElLabelInput">Nombre</label>
+            <input id="editElLabelInput" type="text" maxlength="28"
+                placeholder="Ej: COCINA, BAÑO DAMAS..."
+                class="inspector-input inspector-input--text"
+                [(ngModel)]="selectedElemento.label"
+                (ngModelChange)="marcarModificado()" />
+        </div>
+
+        <!-- Estilo de división -->
+        <div class="inspector-group" *ngIf="selectedElemento.tipo === 'division'">
+            <span class="inspector-label">Acabado</span>
+            <div class="inspector-segmented">
+                <button *ngFor="let est of estilosDivision" type="button"
+                    class="inspector-seg-btn"
+                    [class.inspector-seg-btn--active]="(selectedElemento.estiloDivision || 'madera') === est.value"
+                    (click)="selectedElemento.estiloDivision = est.value; marcarModificado()">
+                    {{ est.label }}
+                </button>
+            </div>
+        </div>
+
+        <!-- Color de zona -->
+        <div class="inspector-group" *ngIf="selectedElemento.tipo === 'zona'">
+            <span class="inspector-label">Tono</span>
+            <div class="inspector-swatches">
+                <button *ngFor="let c of coloresZona" type="button"
+                    class="inspector-swatch"
+                    [style.background]="c.hex"
+                    [class.inspector-swatch--active]="(selectedElemento.color || 'ambar') === c.value"
+                    [title]="c.label"
+                    (click)="selectedElemento.color = c.value; marcarModificado()">
+                </button>
+            </div>
+        </div>
+
+        <div class="inspector-actions">
+            <button type="button" class="plano-btn plano-btn--ghost plano-btn--sm"
+                (click)="rotarElementoSeleccionado()" pTooltip="Rotar 90° (Horizontal / Vertical)" tooltipPosition="bottom">
+                <i class="pi pi-sync"></i>
+                <span>Rotar</span>
+            </button>
+            <button type="button" class="plano-btn plano-btn--ghost plano-btn--sm"
+                (click)="duplicarElementoSeleccionado()" pTooltip="Duplicar elemento" tooltipPosition="bottom">
+                <i class="pi pi-copy"></i>
+                <span>Duplicar</span>
+            </button>
+            <button type="button" class="plano-btn plano-btn--danger plano-btn--sm"
+                (click)="eliminarElementoSeleccionado()" pTooltip="Eliminar (Supr)" tooltipPosition="bottom">
+                <i class="pi pi-trash"></i>
+                <span>Eliminar</span>
+            </button>
+        </div>
+    </section>
+
+    <!-- ═══ LIENZO INTERACTIVO 2D DEL SALÓN (DESKTOP + MODO EDICIÓN) ═══ -->
+    <div class="plano-canvas-viewport" [class.plano-canvas-viewport--mobile-show]="isEditMode || mostrarPlanoEnMovil">
+        <div #planoCanvas
+            class="plano-canvas"
+            [class.plano-canvas--editing]="isEditMode"
+            [class.plano-canvas--snap]="isEditMode && snapToGrid"
+            [class.plano-canvas--dragging]="interaction?.hasMoved"
+            (click)="onCanvasBackgroundClick($event)"
+            (dragover)="onCanvasDragOver($event)"
+            (dragleave)="onCanvasDragLeave($event)"
+            (drop)="onCanvasDrop($event)">
+
+            <!-- Luces ambientales perimetrales -->
+            <div class="plano-ambient-top"></div>
+            <div class="plano-ambient-bottom"></div>
+
+            <!-- Rejilla arquitectónica de edición -->
+            <div class="plano-canvas__grid-overlay" *ngIf="isEditMode"></div>
+
+            <!-- Etiqueta sutil de piso -->
+            <div class="plano-floor-watermark">
+                {{ currentPiso === '1' ? 'PRIMER PISO' : 'SEGUNDO PISO' }}
+            </div>
+
+            <!-- Leyenda flotante (solo en modo operativo) -->
+            <div class="mesa-legend-card" *ngIf="!isEditMode">
+                <div class="mesa-legend-item">
+                    <span class="mesa-legend-dot mesa-legend-dot--libre"></span>
+                    <span>Libre</span>
+                </div>
+                <div class="mesa-legend-item">
+                    <span class="mesa-legend-dot mesa-legend-dot--ocupada"></span>
+                    <span>Ocupada</span>
+                </div>
+                <div class="mesa-legend-item">
+                    <span class="mesa-legend-dot mesa-legend-dot--reservada"></span>
+                    <span>Reservada</span>
+                </div>
+            </div>
+
+            <!-- Guías inteligentes de alineación durante el arrastre -->
+            <div *ngIf="isEditMode && guideX !== null" class="plano-guide plano-guide--x"
+                [style.left.%]="guideX"></div>
+            <div *ngIf="isEditMode && guideY !== null" class="plano-guide plano-guide--y"
+                [style.top.%]="guideY"></div>
+
+            <!-- Vista previa al soltar un elemento desde la paleta -->
+            <div *ngIf="isEditMode && dropPreview"
+                class="plano-drop-preview"
+                [style.left.%]="dropPreview.x"
+                [style.top.%]="dropPreview.y"
+                [style.width.%]="dropPreview.w"
+                [style.height.%]="dropPreview.h">
+                <span>{{ dropPreview.label }}</span>
+            </div>
+
+            <!-- ═══ CAPA DE ELEMENTOS ARQUITECTÓNICOS ═══ -->
+            <div *ngFor="let el of currentPlano.elementos; trackBy: trackByElemento"
+                class="plano-arch-item"
+                [ngClass]="'plano-arch-item--' + el.tipo"
+                [class.plano-arch-item--editable]="isEditMode"
+                [class.plano-arch-item--selected]="isTargetSelected('elemento', el.id)"
+                [class.plano-arch-item--dragging]="isTargetDragging('elemento', el.id)"
+                [style.left.%]="el.x"
+                [style.top.%]="el.y"
+                [style.width.%]="el.w"
+                [style.height.%]="el.h"
+                [style.z-index]="getElementoZIndex(el)"
+                (pointerdown)="onItemPointerDown('elemento', el.id, $event)"
+                (click)="onElementoClick(el, $event)">
+
+                <!-- BAR realista con taburetes y luz ámbar -->
+                <ng-container *ngIf="el.tipo === 'bar'">
+                    <div class="arch-bar">
+                        <div class="arch-bar__surface">
+                            <div class="arch-bar__plant"></div>
+                            <div class="arch-bar__title">{{ el.label || 'BAR' }}</div>
+                            <div class="arch-bar__glow"></div>
+                        </div>
+                        <div class="arch-bar__stools">
+                            <div class="arch-bar__stool" *ngFor="let s of getBarStools(el)"></div>
+                        </div>
+                    </div>
+                </ng-container>
+
+                <!-- COCINA acero inoxidable con hornillas y pase cálido -->
+                <ng-container *ngIf="el.tipo === 'cocina'">
+                    <div class="arch-cocina">
+                        <div class="arch-cocina__burners">
+                            <span class="burner"></span>
+                            <span class="burner"></span>
+                            <span class="burner"></span>
+                            <span class="burner"></span>
+                        </div>
+                        <div class="arch-cocina__center">
+                            <i class="fa-solid fa-fire-burner arch-cocina__icon"></i>
+                            <span class="arch-cocina__label">{{ el.label || 'COCINA' }}</span>
+                        </div>
+                        <div class="arch-cocina__pass"></div>
+                    </div>
+                </ng-container>
+
+                <!-- BAÑO / SS.HH. piso cerámico con lavabos arquitectónicos -->
+                <ng-container *ngIf="el.tipo === 'bano'">
+                    <div class="arch-bano">
+                        <div class="arch-bano__fixtures">
+                            <span class="arch-bano__sink"></span>
+                            <span class="arch-bano__sink"></span>
+                        </div>
+                        <div class="arch-bano__badge">
+                            <i class="fa-solid fa-restroom"></i>
+                            <span>{{ el.label || 'BAÑO' }}</span>
+                        </div>
+                    </div>
+                </ng-container>
+
+                <!-- DIVISIÓN / PARED (Horizontal o Vertical, 4 estilos) -->
+                <ng-container *ngIf="el.tipo === 'division'">
+                    <div class="arch-division"
+                        [ngClass]="'arch-division--' + (el.estiloDivision || 'madera')"
+                        [class.arch-division--vertical]="isDivisionVertical(el)">
+                        <span class="arch-division__tag"
+                            *ngIf="el.label && el.label.trim() && el.label.toUpperCase() !== 'DIVISIÓN'">
+                            {{ el.label }}
+                        </span>
+                    </div>
+                </ng-container>
+
+                <!-- ESCALERA arquitectónica -->
+                <ng-container *ngIf="el.tipo === 'escalera'">
+                    <div class="arch-escalera" [class.arch-escalera--horizontal]="el.w > el.h">
+                        <div class="arch-escalera__treads"></div>
+                        <div class="arch-escalera__badge">
+                            <i class="fa-solid fa-stairs"></i>
+                            <span>{{ el.label || 'ESCALERA' }}</span>
+                        </div>
+                    </div>
+                </ng-container>
+
+                <!-- CAJA / RECEPCIÓN -->
+                <ng-container *ngIf="el.tipo === 'caja'">
+                    <div class="arch-caja">
+                        <div class="arch-caja__screen"></div>
+                        <div class="arch-caja__content">
+                            <i class="fa-solid fa-cash-register"></i>
+                            <span>{{ el.label || 'CAJA' }}</span>
+                        </div>
+                    </div>
+                </ng-container>
+
+                <!-- ENTRADA / PUERTA -->
+                <ng-container *ngIf="el.tipo === 'entrada'">
+                    <div class="arch-entrada">
+                        <div class="arch-entrada__line"></div>
+                        <div class="arch-entrada__badge">
+                            <i class="fa-solid fa-door-open"></i>
+                            <span>{{ el.label || 'ENTRADA' }}</span>
+                        </div>
+                    </div>
+                </ng-container>
+
+                <!-- ZONA / ÁREA LIBRE (se renderiza debajo de las mesas) -->
+                <ng-container *ngIf="el.tipo === 'zona'">
+                    <div class="arch-zona" [ngClass]="'arch-zona--' + (el.color || 'ambar')">
+                        <span class="arch-zona__label">{{ el.label || 'ZONA' }}</span>
+                    </div>
+                </ng-container>
+
+                <!-- Handles de redimensionado (solo cuando está seleccionado en modo edición) -->
+                <ng-container *ngIf="isTargetSelected('elemento', el.id)">
+                    <span class="resize-handle resize-handle--nw" (pointerdown)="onResizePointerDown('elemento', el.id, 'nw', $event)"></span>
+                    <span class="resize-handle resize-handle--ne" (pointerdown)="onResizePointerDown('elemento', el.id, 'ne', $event)"></span>
+                    <span class="resize-handle resize-handle--sw" (pointerdown)="onResizePointerDown('elemento', el.id, 'sw', $event)"></span>
+                    <span class="resize-handle resize-handle--se" (pointerdown)="onResizePointerDown('elemento', el.id, 'se', $event)"></span>
+                    <span class="resize-handle resize-handle--n" (pointerdown)="onResizePointerDown('elemento', el.id, 'n', $event)"></span>
+                    <span class="resize-handle resize-handle--s" (pointerdown)="onResizePointerDown('elemento', el.id, 's', $event)"></span>
+                    <span class="resize-handle resize-handle--e" (pointerdown)="onResizePointerDown('elemento', el.id, 'e', $event)"></span>
+                    <span class="resize-handle resize-handle--w" (pointerdown)="onResizePointerDown('elemento', el.id, 'w', $event)"></span>
+                </ng-container>
+            </div>
+
+            <!-- ═══ CAPA DE MESAS INTERACTIVAS ═══ -->
+            <ng-container *ngFor="let mesa of mesasDelPisoActual; trackBy: trackByMesa">
+                <ng-container *ngIf="getMesaLayout(mesa) as pos">
+                    <div class="plano-mesa-item"
+                        [class.plano-mesa-item--editable]="isEditMode"
+                        [class.plano-mesa-item--selected]="isTargetSelected('mesa', mesa.numero)"
+                        [class.plano-mesa-item--dragging]="isTargetDragging('mesa', mesa.numero)"
+                        [class.plano-mesa-item--redonda]="pos.forma === 'redonda'"
+                        [style.left.%]="pos.x"
+                        [style.top.%]="pos.y"
+                        [style.width.%]="pos.w"
+                        [style.height.%]="pos.h"
+                        [style.z-index]="getMesaZIndex(mesa)"
+                        (pointerdown)="onItemPointerDown('mesa', mesa.numero, $event)"
+                        (click)="onMesaClick(mesa, $event)">
+
+                        <!-- Sillas arquitectónicas dinámicas según cantidad y orientación -->
+                        <ng-container *ngIf="getChairsLayout(pos) as chairs">
+                            <div class="mesa-chairs-row mesa-chairs-row--top" *ngIf="chairs.top.length > 0">
+                                <div class="mesa-chair mesa-chair--h mesa-chair--top" *ngFor="let c of chairs.top">
+                                    <div class="mesa-chair__cushion"></div>
+                                </div>
+                            </div>
+                            <div class="mesa-chairs-row mesa-chairs-row--bottom" *ngIf="chairs.bottom.length > 0">
+                                <div class="mesa-chair mesa-chair--h mesa-chair--bottom" *ngFor="let c of chairs.bottom">
+                                    <div class="mesa-chair__cushion"></div>
+                                </div>
+                            </div>
+                            <div class="mesa-chairs-col mesa-chairs-col--left" *ngIf="chairs.left.length > 0">
+                                <div class="mesa-chair mesa-chair--v mesa-chair--left" *ngFor="let c of chairs.left">
+                                    <div class="mesa-chair__cushion"></div>
+                                </div>
+                            </div>
+                            <div class="mesa-chairs-col mesa-chairs-col--right" *ngIf="chairs.right.length > 0">
+                                <div class="mesa-chair mesa-chair--v mesa-chair--right" *ngFor="let c of chairs.right">
+                                    <div class="mesa-chair__cushion"></div>
+                                </div>
+                            </div>
+                        </ng-container>
+
+                        <!-- Tablero de roble macizo realista -->
+                        <div class="mesa"
+                            [class.mesa--redonda]="pos.forma === 'redonda'"
+                            [class.mesa--libre]="estadomesa[mesa.numero]?.value === 0"
+                            [class.mesa--ocupada]="estadomesa[mesa.numero]?.value === 1"
+                            [class.mesa--seleccionada]="!isEditMode && mesaSeleccionada?.numero == mesa.numero">
+                            <div class="mesa__wood-grain"></div>
+
+                            <!-- Insignia flotante: número + etiqueta opcional + estado -->
+                            <div class="mesa__badge">
+                                <div class="mesa__titulo">MESA {{ mesa.numero }}</div>
+                                <div class="mesa__subtag" *ngIf="pos.etiqueta">{{ pos.etiqueta }}</div>
+                                <div class="mesa__estado" *ngIf="!isEditMode">
+                                    <span class="mesa__punto"></span>
+                                    <span class="mesa__texto">
+                                        {{ estadomesa[mesa.numero]?.value === 1 ? 'Ocupada' : 'Libre' }}
+                                    </span>
+                                </div>
+                                <div class="mesa__edit-hint" *ngIf="isEditMode">
+                                    <i class="pi pi-arrows-alt"></i>
+                                    <span>{{ pos.sillas }} sillas</span>
+                                </div>
+                            </div>
+
+                            <!-- Maceta decorativa / indicador central -->
+                            <div class="mesa__decor" *ngIf="!isEditMode">
+                                <div class="mesa__plant"></div>
+                            </div>
+
+                            <!-- Tiempo + Total (solo ocupada y fuera de edición) -->
+                            <div class="mesa-info-bar" *ngIf="!isEditMode && estadomesa[mesa.numero]?.value === 1">
+                                <span class="mesa-info-time">
+                                    <i class="pi pi-clock"></i>
+                                    <span>{{ getTiempoTexto(mesa.numero) }}</span>
+                                </span>
+                                <span class="mesa-info-sep">|</span>
+                                <span class="mesa-info-total">
+                                    S/ {{ getTotalTexto(mesa.numero) }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Handles de esquina y bordes para ajustar tamaño de mesa en edición -->
+                        <ng-container *ngIf="isTargetSelected('mesa', mesa.numero)">
+                            <span class="resize-handle resize-handle--nw" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'nw', $event)"></span>
+                            <span class="resize-handle resize-handle--ne" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'ne', $event)"></span>
+                            <span class="resize-handle resize-handle--sw" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'sw', $event)"></span>
+                            <span class="resize-handle resize-handle--se" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'se', $event)"></span>
+                            <span class="resize-handle resize-handle--n" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'n', $event)"></span>
+                            <span class="resize-handle resize-handle--s" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 's', $event)"></span>
+                            <span class="resize-handle resize-handle--e" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'e', $event)"></span>
+                            <span class="resize-handle resize-handle--w" (pointerdown)="onResizePointerDown('mesa', mesa.numero, 'w', $event)"></span>
+                        </ng-container>
+                    </div>
+                </ng-container>
+            </ng-container>
+
+            <!-- Estado vacío si no hay mesas en este piso -->
+            <div class="plano-empty-floor" *ngIf="mesasDelPisoActual.length === 0 && currentPlano.elementos.length === 0">
+                <i class="pi pi-map"></i>
+                <p>No hay mesas registradas en el {{ currentPiso === '1' ? 'Primer' : 'Segundo' }} Piso.</p>
+                <button *ngIf="!isEditMode" type="button" class="plano-btn plano-btn--edit" (click)="activarModoEdicion()">
+                    <i class="pi pi-plus"></i>
+                    <span>Diseñar este piso</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ VISTA MÓVIL RÁPIDA EN CUADRÍCULA (<= 900px, fuera de edición) ═══ -->
+    <div class="plano-mobile-grid" *ngIf="!isEditMode && !mostrarPlanoEnMovil">
+        <div *ngFor="let mesa of mesasDelPisoActual; trackBy: trackByMesa"
+            class="mobile-mesa-card"
+            [class.mobile-mesa-card--ocupada]="estadomesa[mesa.numero]?.value === 1"
+            [class.mobile-mesa-card--seleccionada]="mesaSeleccionada?.numero == mesa.numero"
+            (click)="onMesaClick(mesa, $event)">
+            <div class="mobile-mesa-card__top">
+                <span class="mobile-mesa-card__title">MESA {{ mesa.numero }}</span>
+                <span class="mobile-mesa-card__dot"></span>
+            </div>
+            <span class="mobile-mesa-card__tag" *ngIf="getMesaLayout(mesa).etiqueta">
+                {{ getMesaLayout(mesa).etiqueta }}
+            </span>
+            <div class="mobile-mesa-card__status">
+                {{ estadomesa[mesa.numero]?.value === 1 ? 'Ocupada' : 'Libre' }}
+            </div>
+            <div class="mobile-mesa-card__footer" *ngIf="estadomesa[mesa.numero]?.value === 1">
+                <span><i class="pi pi-clock"></i> {{ getTiempoTexto(mesa.numero) }}</span>
+                <strong>S/ {{ getTotalTexto(mesa.numero) }}</strong>
+            </div>
+        </div>
+    </div>
+
+    <p-confirmDialog key="planoConfirm" [style]="{ width: '440px' }" />
+</div>

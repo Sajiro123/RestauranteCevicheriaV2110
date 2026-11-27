@@ -1,0 +1,1784 @@
+// ============================================================
+// PLANO ARQUITECTÓNICO INTERACTIVO DE MESAS & ZONAS DEL SALÓN
+// ============================================================
+
+$madera-roble-luz: #c48b48;
+$madera-roble-base: #a26b31;
+$madera-roble-sombra: #7d4d1d;
+$madera-roble-borde: #5e3710;
+$madera-nogal-silla: #4a2c14;
+$madera-nogal-oscura: #2a1608;
+
+$piso-piedra-base: #24201e;
+$piso-piedra-header: #1c1917;
+$piso-borde: #292524;
+$luz-calida-ambar: #f59e0b;
+
+$color-libre: #10b981;
+$color-ocupada: #ef4444;
+$color-reservada: #94a3b8;
+
+:host {
+    display: block;
+    width: 100%;
+}
+
+.plano-shell {
+    display: flex;
+    flex-direction: column;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: $piso-piedra-header;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+    &--editing {
+        border-color: rgba($luz-calida-ambar, 0.45);
+        box-shadow: 0 0 0 1px rgba($luz-calida-ambar, 0.25), 0 16px 40px rgba(0, 0, 0, 0.55);
+    }
+}
+
+// ============================================================
+// CABECERA: TABS DE PISO + BOTÓN EDITAR / GUARDAR
+// ============================================================
+.plano-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 0.9rem;
+    min-height: 52px;
+    background: $piso-piedra-header;
+    border-bottom: 1px solid $piso-borde;
+    flex-wrap: wrap;
+}
+
+.plano-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 0.25rem;
+}
+
+.plano-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.82rem 1.15rem;
+    background: transparent;
+    border: none;
+    border-bottom: 2.5px solid transparent;
+    color: #a8a29e;
+    font-size: 0.88rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    white-space: nowrap;
+
+    &:hover:not(&--active) {
+        color: #f5f5f4;
+        background: rgba(255, 255, 255, 0.04);
+        border-bottom-color: #57534e;
+    }
+
+    &--active {
+        color: $luz-calida-ambar;
+        border-bottom-color: $luz-calida-ambar;
+    }
+
+    &__icon {
+        font-size: 0.8rem;
+        opacity: 0.85;
+    }
+
+    &__count {
+        font-size: 0.7rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #d6d3d1;
+
+        .plano-tab--active & {
+            background: rgba($luz-calida-ambar, 0.16);
+            color: #fbbf24;
+        }
+    }
+
+    &__occ {
+        font-size: 0.66rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(239, 68, 68, 0.22);
+        border: 1px solid rgba(248, 113, 113, 0.45);
+        color: #fca5a5;
+    }
+}
+
+.plano-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0;
+    flex-wrap: wrap;
+}
+
+.plano-sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.32rem 0.6rem;
+    border-radius: 8px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    color: #6ee7b7;
+
+    &--local {
+        background: rgba(245, 158, 11, 0.14);
+        border-color: rgba(245, 158, 11, 0.38);
+        color: #fcd34d;
+    }
+}
+
+// ============================================================
+// BOTONES DEL PLANO
+// ============================================================
+.plano-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.44rem 0.85rem;
+    border-radius: 9px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: all 0.18s ease;
+    white-space: nowrap;
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    &:active:not(:disabled) {
+        transform: scale(0.97);
+    }
+
+    i {
+        font-size: 0.76rem;
+    }
+
+    &--sm {
+        padding: 0.32rem 0.65rem;
+        font-size: 0.74rem;
+        border-radius: 7px;
+    }
+
+    &--edit {
+        background: rgba($luz-calida-ambar, 0.14);
+        border-color: rgba($luz-calida-ambar, 0.42);
+        color: #fbbf24;
+
+        &:hover:not(:disabled) {
+            background: rgba($luz-calida-ambar, 0.26);
+            border-color: $luz-calida-ambar;
+            color: #fef3c7;
+        }
+    }
+
+    &--save {
+        background: linear-gradient(135deg, #10b981, #059669);
+        border-color: rgba(110, 231, 183, 0.4);
+        color: #ffffff;
+        box-shadow: 0 4px 12px rgba(16, 185, 129, 0.28);
+
+        &:hover:not(:disabled) {
+            background: linear-gradient(135deg, #34d399, #10b981);
+            box-shadow: 0 6px 16px rgba(16, 185, 129, 0.38);
+        }
+    }
+
+    &--save-dirty {
+        box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.38), 0 6px 18px rgba(16, 185, 129, 0.45);
+    }
+
+    &--cancel {
+        background: rgba(255, 255, 255, 0.06);
+        border-color: rgba(255, 255, 255, 0.14);
+        color: #d6d3d1;
+
+        &:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.12);
+            color: #ffffff;
+        }
+    }
+
+    &--ghost {
+        background: transparent;
+        border-color: rgba(255, 255, 255, 0.12);
+        color: #a8a29e;
+
+        &:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.08);
+            color: #f5f5f4;
+        }
+    }
+
+    &--toggle {
+        background: rgba(255, 255, 255, 0.04);
+        border-color: rgba(255, 255, 255, 0.12);
+        color: #a8a29e;
+
+        &:hover {
+            color: #f5f5f4;
+        }
+    }
+
+    &--toggle-on {
+        background: rgba($luz-calida-ambar, 0.15);
+        border-color: rgba($luz-calida-ambar, 0.45);
+        color: #fbbf24;
+    }
+
+    &--danger {
+        background: rgba(239, 68, 68, 0.14);
+        border-color: rgba(248, 113, 113, 0.38);
+        color: #fca5a5;
+
+        &:hover:not(:disabled) {
+            background: rgba(220, 38, 38, 0.85);
+            border-color: #ef4444;
+            color: #ffffff;
+        }
+    }
+}
+
+.plano-mobile-only {
+    display: none;
+}
+
+// ============================================================
+// PALETA DE ELEMENTOS ARQUITECTÓNICOS (EDIT MODE)
+// ============================================================
+.plano-palette {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.65rem 0.9rem;
+    background: #171412;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+
+    &__meta {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        font-size: 0.74rem;
+    }
+
+    &__dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: $luz-calida-ambar;
+        box-shadow: 0 0 8px $luz-calida-ambar;
+        flex-shrink: 0;
+    }
+
+    &__title {
+        font-weight: 800;
+        color: #fbbf24;
+        letter-spacing: 0.02em;
+    }
+
+    &__hint {
+        color: #78716c;
+        font-weight: 500;
+    }
+
+    &__items {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+    }
+}
+
+.palette-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.42rem;
+    padding: 0.42rem 0.75rem;
+    border-radius: 9px;
+    background: #25211e;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #e7e5e4;
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: grab;
+    user-select: none;
+    transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+
+    i {
+        font-size: 0.78rem;
+        color: #d6d3d1;
+    }
+
+    &:hover {
+        background: #302a26;
+        border-color: rgba($luz-calida-ambar, 0.55);
+        color: #ffffff;
+        transform: translateY(-1px);
+
+        i {
+            color: $luz-calida-ambar;
+        }
+    }
+
+    &:active {
+        cursor: grabbing;
+        transform: scale(0.97);
+    }
+
+    &--mesa {
+        background: linear-gradient(135deg, rgba($madera-roble-base, 0.35), rgba($madera-roble-sombra, 0.45));
+        border-color: rgba($madera-roble-luz, 0.55);
+        color: #fef3c7;
+
+        i {
+            color: #fbbf24;
+        }
+
+        &:hover {
+            background: linear-gradient(135deg, rgba($madera-roble-luz, 0.48), rgba($madera-roble-base, 0.58));
+            border-color: #fbbf24;
+        }
+    }
+
+    &--active {
+        border-color: $luz-calida-ambar;
+        box-shadow: 0 0 0 2px rgba($luz-calida-ambar, 0.25);
+    }
+}
+
+// ============================================================
+// BARRA INSPECTORA CONTEXTUAL (MESA O ELEMENTO SELECCIONADO)
+// ============================================================
+.plano-inspector {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.58rem 0.9rem;
+    background: #211d1a;
+    border-bottom: 1px solid rgba($luz-calida-ambar, 0.28);
+    animation: inspector-fade 0.18s ease-out;
+
+    &--new-mesa {
+        background: #241e18;
+    }
+}
+
+@keyframes inspector-fade {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.inspector-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.inspector-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 0.28rem 0.65rem;
+    border-radius: 7px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+
+    &--mesa {
+        background: rgba($madera-roble-base, 0.28);
+        border: 1px solid rgba($madera-roble-luz, 0.5);
+        color: #fde68a;
+    }
+
+    &--arch {
+        background: rgba(56, 189, 248, 0.15);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+        color: #7dd3fc;
+    }
+}
+
+.inspector-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #a8a29e;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.inspector-input {
+    background: #141210;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 7px;
+    color: #f5f5f4;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.3rem 0.55rem;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+    &:focus {
+        border-color: $luz-calida-ambar;
+        box-shadow: 0 0 0 2px rgba($luz-calida-ambar, 0.22);
+    }
+
+    &--num {
+        width: 68px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &--text {
+        width: 155px;
+    }
+}
+
+.inspector-segmented {
+    display: inline-flex;
+    background: #141210;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+}
+
+.inspector-seg-btn {
+    padding: 0.24rem 0.52rem;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #a8a29e;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover:not(&--active) {
+        color: #f5f5f4;
+        background: rgba(255, 255, 255, 0.06);
+    }
+
+    &--active {
+        background: $luz-calida-ambar;
+        color: #1c1917;
+    }
+}
+
+.inspector-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.inspector-swatch {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.15s ease;
+
+    &:hover {
+        transform: scale(1.12);
+    }
+
+    &--active {
+        border-color: #ffffff;
+        box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.3);
+        transform: scale(1.12);
+    }
+}
+
+.inspector-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    margin-left: auto;
+}
+
+// ============================================================
+// LIENZO 2D DEL SALÓN (CON CONTAINER QUERIES PARA ESCALADO PROPORCIONAL)
+// ============================================================
+.plano-canvas-viewport {
+    position: relative;
+    width: 100%;
+    background: $piso-piedra-base;
+}
+
+.plano-canvas {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9.8;
+    min-height: 460px;
+    max-height: 760px;
+    overflow: hidden;
+    user-select: none;
+    container-type: inline-size;
+
+    // Piso de piedra arquitectónica con baldosas sutiles y luz rasante
+    background-color: $piso-piedra-base;
+    background-image:
+        linear-gradient(to bottom, rgba($luz-calida-ambar, 0.14) 0%, transparent 72px),
+        linear-gradient(to top, rgba($luz-calida-ambar, 0.1) 0%, transparent 72px),
+        repeating-linear-gradient(
+            0deg,
+            transparent,
+            transparent 119px,
+            rgba(255, 255, 255, 0.04) 119px,
+            rgba(255, 255, 255, 0.04) 120px
+        ),
+        repeating-linear-gradient(
+            90deg,
+            transparent,
+            transparent 119px,
+            rgba(255, 255, 255, 0.04) 119px,
+            rgba(255, 255, 255, 0.04) 120px
+        );
+    box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.72);
+
+    &--editing {
+        cursor: default;
+    }
+
+    &--dragging {
+        cursor: grabbing !important;
+    }
+}
+
+.plano-shell--compact .plano-canvas {
+    min-height: 360px;
+}
+
+.plano-ambient-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 70px;
+    background: linear-gradient(to bottom, rgba($luz-calida-ambar, 0.16), transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.plano-ambient-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 70px;
+    background: linear-gradient(to top, rgba($luz-calida-ambar, 0.12), transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+
+// Rejilla de edición estilo plano arquitectónico
+.plano-canvas__grid-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background-size: 3% 4%;
+    background-image:
+        linear-gradient(to right, rgba(245, 158, 11, 0.09) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(245, 158, 11, 0.09) 1px, transparent 1px);
+    pointer-events: auto;
+}
+
+.plano-floor-watermark {
+    position: absolute;
+    bottom: 10px;
+    left: 14px;
+    z-index: 1;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.22em;
+    color: rgba(255, 255, 255, 0.14);
+    pointer-events: none;
+}
+
+// Guías inteligentes de alineación
+.plano-guide {
+    position: absolute;
+    z-index: 45;
+    pointer-events: none;
+
+    &--x {
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        border-left: 1px dashed rgba(251, 191, 36, 0.85);
+        box-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
+    }
+
+    &--y {
+        left: 0;
+        right: 0;
+        height: 1px;
+        border-top: 1px dashed rgba(251, 191, 36, 0.85);
+        box-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
+    }
+}
+
+// Vista previa de drop desde paleta
+.plano-drop-preview {
+    position: absolute;
+    z-index: 42;
+    border: 2px dashed $luz-calida-ambar;
+    background: rgba($luz-calida-ambar, 0.16);
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+
+    span {
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: #fef3c7;
+        background: rgba(12, 10, 8, 0.82);
+        padding: 3px 8px;
+        border-radius: 6px;
+    }
+}
+
+// Leyenda flotante
+.mesa-legend-card {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    z-index: 18;
+    background: rgba(12, 10, 8, 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+    padding: 6px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+}
+
+.mesa-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: #f1f5f9;
+}
+
+.mesa-legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+
+    &--libre {
+        background-color: $color-libre;
+        box-shadow: 0 0 6px $color-libre;
+    }
+
+    &--ocupada {
+        background-color: $color-ocupada;
+        box-shadow: 0 0 6px $color-ocupada;
+    }
+
+    &--reservada {
+        background-color: $color-reservada;
+        box-shadow: 0 0 5px $color-reservada;
+    }
+}
+
+// ============================================================
+// ELEMENTOS ARQUITECTÓNICOS EN EL LIENZO
+// ============================================================
+.plano-arch-item {
+    position: absolute;
+    box-sizing: border-box;
+    pointer-events: none;
+    transition: box-shadow 0.15s ease;
+
+    &--editable {
+        pointer-events: auto;
+        cursor: grab;
+        touch-action: none;
+
+        &:hover {
+            outline: 1.5px dashed rgba($luz-calida-ambar, 0.7);
+            outline-offset: 2px;
+        }
+    }
+
+    &--selected {
+        outline: 2px solid $luz-calida-ambar !important;
+        outline-offset: 3px;
+        box-shadow: 0 0 0 4px rgba($luz-calida-ambar, 0.16);
+    }
+
+    &--dragging {
+        cursor: grabbing !important;
+        opacity: 0.92;
+        filter: drop-shadow(0 16px 26px rgba(0, 0, 0, 0.7));
+    }
+}
+
+// 1. BAR realista con mármol negro, planta, luz ámbar y taburetes
+.arch-bar {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6%;
+
+    &__surface {
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+        border-radius: clamp(6px, 1cqw, 11px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        background: radial-gradient(ellipse at center, #2b3036 0%, #151719 100%);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow:
+            0 14px 28px rgba(0, 0, 0, 0.72),
+            0 4px 10px rgba(0, 0, 0, 0.55),
+            inset 0 1px 2px rgba(255, 255, 255, 0.35);
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background-image:
+                linear-gradient(45deg, transparent 40%, rgba(255, 255, 255, 0.04) 45%, transparent 50%),
+                linear-gradient(-35deg, transparent 60%, rgba(255, 255, 255, 0.03) 65%, transparent 70%);
+            pointer-events: none;
+        }
+    }
+
+    &__plant {
+        position: absolute;
+        top: 8%;
+        right: 7%;
+        width: clamp(9px, 1.3cqw, 15px);
+        height: clamp(9px, 1.3cqw, 15px);
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #4ade80 0%, #16a34a 60%, #14532d 100%);
+        border: 1.5px solid #241a11;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.65);
+    }
+
+    &__title {
+        color: #f8fafc;
+        font-size: clamp(0.68rem, 1.45cqw, 1.2rem);
+        font-weight: 900;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 12px rgba(255, 255, 255, 0.4);
+        text-align: center;
+        padding: 0 6px;
+        z-index: 2;
+    }
+
+    &__glow {
+        position: absolute;
+        bottom: -3px;
+        left: 8%;
+        right: 8%;
+        height: 4px;
+        border-radius: 3px;
+        background: linear-gradient(90deg, transparent, $luz-calida-ambar, transparent);
+        box-shadow: 0 5px 16px rgba($luz-calida-ambar, 0.65);
+    }
+
+    &__stools {
+        display: flex;
+        justify-content: center;
+        gap: clamp(6px, 1.2cqw, 14px);
+        padding-bottom: 2px;
+    }
+
+    &__stool {
+        width: clamp(12px, 1.8cqw, 21px);
+        height: clamp(12px, 1.8cqw, 21px);
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 35%, #3a322c, #16120e);
+        border: 2px solid #5a3d24;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.7);
+        position: relative;
+
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.18), transparent 60%);
+        }
+    }
+}
+
+// 2. COCINA acero inoxidable con hornillas y pase cálido
+.arch-cocina {
+    width: 100%;
+    height: 100%;
+    border-radius: clamp(7px, 1cqw, 12px);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem;
+    background: linear-gradient(140deg, #3c434d 0%, #272c33 52%, #1d2127 100%);
+    border: 1.5px solid rgba(251, 146, 60, 0.45);
+    box-shadow:
+        0 14px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 2px rgba(255, 255, 255, 0.28),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.45);
+
+    // Acero cepillado sutil
+    &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image: repeating-linear-gradient(
+            90deg,
+            rgba(255, 255, 255, 0.025) 0px,
+            rgba(255, 255, 255, 0.025) 1px,
+            transparent 1px,
+            transparent 4px
+        );
+        pointer-events: none;
+    }
+
+    &__burners {
+        position: absolute;
+        left: 6%;
+        top: 50%;
+        transform: translateY(-50%);
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: clamp(3px, 0.45cqw, 6px);
+        opacity: 0.75;
+
+        .burner {
+            width: clamp(9px, 1.35cqw, 16px);
+            height: clamp(9px, 1.35cqw, 16px);
+            border-radius: 50%;
+            background: radial-gradient(circle, #18181b 32%, #f97316 55%, #27272a 70%);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow: 0 0 6px rgba(249, 115, 22, 0.35);
+        }
+    }
+
+    &__center {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: clamp(4px, 0.6cqw, 8px);
+        padding: clamp(3px, 0.45cqw, 6px) clamp(7px, 1cqw, 13px);
+        border-radius: 8px;
+        background: rgba(15, 17, 21, 0.72);
+        border: 1px solid rgba(251, 146, 60, 0.38);
+    }
+
+    &__icon {
+        color: #fb923c;
+        font-size: clamp(0.68rem, 1.15cqw, 1rem);
+    }
+
+    &__label {
+        color: #fff7ed;
+        font-size: clamp(0.62rem, 1.1cqw, 0.96rem);
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    &__pass {
+        position: absolute;
+        bottom: 0;
+        left: 10%;
+        right: 10%;
+        height: 4px;
+        border-radius: 4px 4px 0 0;
+        background: linear-gradient(90deg, transparent, #fb923c, transparent);
+        box-shadow: 0 -2px 12px rgba(249, 115, 22, 0.55);
+    }
+}
+
+// 3. BAÑO / SS.HH. piso cerámico arquitectónico
+.arch-bano {
+    width: 100%;
+    height: 100%;
+    border-radius: clamp(7px, 1cqw, 12px);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #1c2830;
+    background-image:
+        repeating-linear-gradient(0deg, rgba(186, 230, 253, 0.08) 0 1px, transparent 1px 14px),
+        repeating-linear-gradient(90deg, rgba(186, 230, 253, 0.08) 0 1px, transparent 1px 14px);
+    border: 1.5px solid rgba(56, 189, 248, 0.42);
+    box-shadow:
+        0 12px 24px rgba(0, 0, 0, 0.6),
+        inset 0 1px 2px rgba(186, 230, 253, 0.25);
+
+    &__fixtures {
+        position: absolute;
+        top: 6px;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        gap: clamp(5px, 0.8cqw, 10px);
+        opacity: 0.55;
+    }
+
+    &__sink {
+        width: clamp(10px, 1.4cqw, 16px);
+        height: clamp(7px, 0.9cqw, 11px);
+        border-radius: 3px 3px 6px 6px;
+        background: rgba(224, 242, 254, 0.25);
+        border: 1px solid rgba(125, 211, 252, 0.45);
+    }
+
+    &__badge {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: clamp(3px, 0.4cqw, 6px) clamp(6px, 0.9cqw, 12px);
+        border-radius: 8px;
+        background: rgba(12, 20, 27, 0.78);
+        border: 1px solid rgba(56, 189, 248, 0.35);
+
+        i {
+            color: #38bdf8;
+            font-size: clamp(0.75rem, 1.25cqw, 1.05rem);
+        }
+
+        span {
+            color: #e0f2fe;
+            font-size: clamp(0.56rem, 0.95cqw, 0.82rem);
+            font-weight: 800;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            text-align: center;
+            line-height: 1.1;
+        }
+    }
+}
+
+// 4. DIVISIÓN / PARED (Horizontal o Vertical, 4 estilos)
+.arch-division {
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.65);
+
+    &--muro {
+        background: linear-gradient(180deg, #57534e 0%, #3f3a36 55%, #292524 100%);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+    }
+
+    &--madera {
+        background-color: #7c4a1d;
+        background-image: repeating-linear-gradient(
+            90deg,
+            #9a612c 0px,
+            #9a612c 5px,
+            #4a2a0f 5px,
+            #4a2a0f 8px
+        );
+        border: 1px solid rgba(217, 155, 86, 0.48);
+
+        &.arch-division--vertical {
+            background-image: repeating-linear-gradient(
+                0deg,
+                #9a612c 0px,
+                #9a612c 5px,
+                #4a2a0f 5px,
+                #4a2a0f 8px
+            );
+        }
+    }
+
+    &--vidrio {
+        background: linear-gradient(
+            135deg,
+            rgba(186, 230, 253, 0.35),
+            rgba(125, 211, 252, 0.16) 50%,
+            rgba(224, 242, 254, 0.32)
+        );
+        border: 1.5px solid rgba(186, 230, 253, 0.55);
+        backdrop-filter: blur(4px);
+    }
+
+    &--barra {
+        background: linear-gradient(180deg, #2b3036, #181a1e);
+        border: 1px solid rgba($luz-calida-ambar, 0.55);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), 0 0 8px rgba($luz-calida-ambar, 0.22);
+    }
+
+    &__tag {
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(12, 10, 8, 0.85);
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        color: #f5f5f4;
+        font-size: clamp(0.5rem, 0.72cqw, 0.66rem);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        white-space: nowrap;
+
+        .arch-division--vertical & {
+            writing-mode: vertical-rl;
+            transform: rotate(180deg);
+            padding: 6px 2px;
+        }
+    }
+}
+
+// 5. ESCALERA
+.arch-escalera {
+    width: 100%;
+    height: 100%;
+    border-radius: clamp(6px, 0.8cqw, 10px);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1.5px solid rgba(214, 211, 209, 0.32);
+    background: #292524;
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.6);
+
+    &__treads {
+        position: absolute;
+        inset: 0;
+        background-image: repeating-linear-gradient(
+            0deg,
+            rgba(255, 255, 255, 0.11) 0px,
+            rgba(255, 255, 255, 0.11) 2px,
+            #2c2623 2px,
+            #1e1a18 11px
+        );
+    }
+
+    &--horizontal &__treads {
+        background-image: repeating-linear-gradient(
+            90deg,
+            rgba(255, 255, 255, 0.11) 0px,
+            rgba(255, 255, 255, 0.11) 2px,
+            #2c2623 2px,
+            #1e1a18 11px
+        );
+    }
+
+    &__badge {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: rgba(12, 10, 8, 0.84);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: #f5f5f4;
+        font-size: clamp(0.55rem, 0.9cqw, 0.78rem);
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+
+        i {
+            color: $luz-calida-ambar;
+        }
+    }
+}
+
+// 6. CAJA / RECEPCIÓN
+.arch-caja {
+    width: 100%;
+    height: 100%;
+    border-radius: clamp(7px, 0.9cqw, 11px);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #2d2621 0%, #1a1613 100%);
+    border: 1.5px solid rgba(251, 191, 36, 0.45);
+    box-shadow: 0 12px 22px rgba(0, 0, 0, 0.65), inset 0 1px 2px rgba(255, 255, 255, 0.2);
+
+    &__screen {
+        position: absolute;
+        top: 6px;
+        right: 8px;
+        width: clamp(14px, 1.8cqw, 22px);
+        height: 4px;
+        border-radius: 2px;
+        background: #38bdf8;
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.6);
+    }
+
+    &__content {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: #fef3c7;
+        font-size: clamp(0.58rem, 0.98cqw, 0.85rem);
+        font-weight: 900;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+
+        i {
+            color: #fbbf24;
+        }
+    }
+}
+
+// 7. ENTRADA / PUERTA
+.arch-entrada {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+
+    &__line {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 3px;
+        transform: translateY(-50%);
+        background: linear-gradient(90deg, transparent, #34d399 20%, #34d399 80%, transparent);
+        box-shadow: 0 0 12px rgba(52, 211, 153, 0.55);
+    }
+
+    &__badge {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgba(6, 78, 59, 0.92);
+        border: 1px solid rgba(52, 211, 153, 0.65);
+        color: #ecfdf5;
+        font-size: clamp(0.52rem, 0.85cqw, 0.74rem);
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    }
+}
+
+// 8. ZONA / ÁREA LIBRE (se renderiza bajo las mesas)
+.arch-zona {
+    width: 100%;
+    height: 100%;
+    border-radius: 12px;
+    border: 1.5px dashed rgba(245, 158, 11, 0.42);
+    background: rgba(245, 158, 11, 0.06);
+    padding: 6px 10px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+
+    &--esmeralda {
+        border-color: rgba(16, 185, 129, 0.45);
+        background: rgba(16, 185, 129, 0.06);
+        .arch-zona__label { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+    }
+
+    &--azul {
+        border-color: rgba(56, 189, 248, 0.45);
+        background: rgba(56, 189, 248, 0.06);
+        .arch-zona__label { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+    }
+
+    &--terracota {
+        border-color: rgba(249, 115, 22, 0.45);
+        background: rgba(249, 115, 22, 0.06);
+        .arch-zona__label { color: #fdba74; border-color: rgba(249, 115, 22, 0.35); }
+    }
+
+    &--piedra {
+        border-color: rgba(168, 162, 158, 0.45);
+        background: rgba(168, 162, 158, 0.07);
+        .arch-zona__label { color: #e7e5e4; border-color: rgba(168, 162, 158, 0.35); }
+    }
+
+    &__label {
+        font-size: clamp(0.55rem, 0.85cqw, 0.74rem);
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #fcd34d;
+        background: rgba(12, 10, 8, 0.72);
+        border: 1px solid rgba(245, 158, 11, 0.35);
+        border-radius: 6px;
+        padding: 2px 8px;
+    }
+}
+
+// ============================================================
+// CAPA DE MESAS INTERACTIVAS (ROBLE + SILLAS + INSIGNIA)
+// ============================================================
+.plano-mesa-item {
+    position: absolute;
+    box-sizing: border-box;
+    padding: clamp(7px, 1.05cqw, 13px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    &--editable {
+        cursor: grab;
+        touch-action: none;
+
+        &:hover {
+            outline: 1.5px dashed rgba($luz-calida-ambar, 0.75);
+            outline-offset: 2px;
+            border-radius: 12px;
+        }
+    }
+
+    &--selected {
+        outline: 2px solid $luz-calida-ambar !important;
+        outline-offset: 3px;
+        border-radius: 12px;
+        box-shadow: 0 0 0 5px rgba($luz-calida-ambar, 0.18);
+    }
+
+    &--dragging {
+        cursor: grabbing !important;
+        filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.75));
+
+        .mesa {
+            transform: scale(1.03);
+        }
+    }
+}
+
+// Contenedores de filas/columnas de sillas alrededor de la mesa
+.mesa-chairs-row {
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    z-index: 1;
+    pointer-events: none;
+
+    &--top { top: 0; }
+    &--bottom { bottom: 0; }
+}
+
+.mesa-chairs-col {
+    position: absolute;
+    top: 16%;
+    bottom: 16%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-evenly;
+    z-index: 1;
+    pointer-events: none;
+
+    &--left { left: 0; }
+    &--right { right: 0; }
+}
+
+.mesa-chair {
+    background: linear-gradient(135deg, $madera-nogal-silla, $madera-nogal-oscura);
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    &__cushion {
+        border-radius: inherit;
+        background: radial-gradient(ellipse at center, #2e2620, #17120e);
+        box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.14);
+    }
+
+    &--h {
+        width: clamp(22px, 3.8cqw, 48px);
+        height: clamp(7px, 1.05cqw, 13px);
+
+        .mesa-chair__cushion {
+            width: 82%;
+            height: 65%;
+        }
+    }
+
+    &--top { border-radius: 7px 7px 2px 2px; }
+    &--bottom { border-radius: 2px 2px 7px 7px; }
+
+    &--v {
+        width: clamp(7px, 1.05cqw, 13px);
+        height: clamp(22px, 3.8cqw, 48px);
+
+        .mesa-chair__cushion {
+            width: 65%;
+            height: 82%;
+        }
+    }
+
+    &--left { border-radius: 7px 2px 2px 7px; }
+    &--right { border-radius: 2px 7px 7px 2px; }
+}
+
+// Tablero de madera de roble macizo
+.mesa {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: clamp(8px, 1cqw, 12px);
+    z-index: 2;
+    background: radial-gradient(
+        ellipse at 42% 38%,
+        $madera-roble-luz 0%,
+        $madera-roble-base 48%,
+        $madera-roble-sombra 85%,
+        $madera-roble-borde 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+        0 14px 26px rgba(0, 0, 0, 0.65),
+        0 4px 10px rgba(0, 0, 0, 0.5),
+        inset 0 1px 2px rgba(255, 255, 255, 0.42),
+        inset 0 -2px 3px rgba(0, 0, 0, 0.55);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(2px, 0.4cqw, 5px);
+    padding: clamp(3px, 0.45cqw, 6px);
+    overflow: hidden;
+    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s ease;
+
+    &--redonda {
+        border-radius: 50%;
+    }
+
+    .plano-mesa-item:not(.plano-mesa-item--editable):hover & {
+        transform: translateY(-2px) scale(1.02);
+        box-shadow:
+            0 20px 34px rgba(0, 0, 0, 0.75),
+            0 6px 14px rgba(0, 0, 0, 0.55),
+            inset 0 1px 2px rgba(255, 255, 255, 0.5);
+    }
+
+    &__wood-grain {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background-image:
+            repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 5px),
+            repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.035) 0 1px, transparent 1px 9px);
+        pointer-events: none;
+        z-index: 1;
+    }
+
+    &__badge {
+        position: relative;
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        padding: clamp(3px, 0.45cqw, 5px) clamp(5px, 0.8cqw, 10px);
+        border-radius: clamp(6px, 0.75cqw, 9px);
+        background: rgba(10, 8, 6, 0.8);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.58);
+        max-width: 92%;
+    }
+
+    &__titulo {
+        color: #ffffff;
+        font-size: clamp(0.62rem, 1.3cqw, 1.12rem);
+        font-weight: 900;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        line-height: 1.1;
+        white-space: nowrap;
+        text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
+    }
+
+    &__subtag {
+        color: #fcd34d;
+        font-size: clamp(0.46rem, 0.72cqw, 0.62rem);
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    &__edit-hint {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        color: #fbbf24;
+        font-size: clamp(0.46rem, 0.72cqw, 0.62rem);
+        font-weight: 700;
+        white-space: nowrap;
+
+        i {
+            font-size: 0.55rem;
+        }
+    }
+
+    &__estado {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 1px clamp(4px, 0.65cqw, 8px);
+        border-radius: 14px;
+
+        .mesa--libre & {
+            background: rgba(4, 120, 87, 0.85);
+            border: 1px solid rgba(52, 211, 153, 0.55);
+
+            .mesa__punto {
+                background-color: #34d399;
+                box-shadow: 0 0 6px #34d399;
+            }
+            .mesa__texto { color: #ffffff; }
+        }
+
+        .mesa--ocupada & {
+            background: rgba(185, 28, 28, 0.92);
+            border: 1px solid rgba(248, 113, 113, 0.65);
+
+            .mesa__punto {
+                background-color: #f87171;
+                box-shadow: 0 0 6px #f87171;
+                animation: mesa-pulso 2s infinite ease-in-out;
+            }
+            .mesa__texto { color: #ffffff; }
+        }
+    }
+
+    &__punto {
+        width: clamp(4px, 0.55cqw, 6px);
+        height: clamp(4px, 0.55cqw, 6px);
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    &__texto {
+        font-size: clamp(0.46rem, 0.74cqw, 0.64rem);
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    &__decor {
+        position: relative;
+        z-index: 2;
+        pointer-events: none;
+    }
+
+    &__plant {
+        width: clamp(10px, 1.5cqw, 18px);
+        height: clamp(10px, 1.5cqw, 18px);
+        border-radius: 50%;
+        border: 1.5px solid #291c12;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+
+        .mesa--libre & {
+            background: radial-gradient(circle at 38% 35%, #4ade80 0%, #16a34a 55%, #14532d 100%);
+            border-color: #14532d;
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.4), 0 2px 6px rgba(0, 0, 0, 0.6);
+        }
+
+        .mesa--ocupada & {
+            background: radial-gradient(circle at 38% 35%, #f87171 0%, #ef4444 55%, #991b1b 100%);
+            border-color: #450a0a;
+            box-shadow: 0 0 10px rgba(239, 68, 68, 0.8), 0 2px 6px rgba(0, 0, 0, 0.6);
+            animation: mesa-pulso 2s infinite ease-in-out;
+        }
+    }
+
+    &--seleccionada {
+        outline: 3px solid #38bdf8;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.32), 0 18px 34px rgba(0, 0, 0, 0.8);
+    }
+}
+
+// Cápsula de tiempo y total dentro de la mesa ocupada
+.mesa-info-bar {
+    position: relative;
+    z-index: 3;
+    width: 92%;
+    max-width: 145px;
+    background: rgba(12, 10, 8, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 6px;
+    padding: 2px clamp(3px, 0.5cqw, 6px);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.65);
+}
+
+.mesa-info-time {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    font-size: clamp(0.45rem, 0.68cqw, 0.62rem);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
+
+    i {
+        font-size: clamp(0.42rem, 0.6cqw, 0.56rem);
+        color: $luz-calida-ambar;
+    }
+}
+
+.mesa-info-sep {
+    color: rgba(255, 255, 255, 0.25);
+    font-size: 0.55rem;
+}
+
+.mesa-info-total {
+    font-size: clamp(0.48rem, 0.74cqw, 0.66rem);
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+@keyframes mesa-pulso {
+    0%, 100% { opacity: 0.88; }
+    50% { opacity: 1; }
+}
+
+// ============================================================
+// HANDLES DE REDIMENSIONADO (8 DIRECCIONES EN MODO EDICIÓN)
+// ============================================================
+.resize-handle {
+    position: absolute;
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    background: #fef3c7;
+    border: 2px solid #d97706;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+    z-index: 50;
+    touch-action: none;
+    transition: transform 0.12s ease, background-color 0.12s ease;
+
+    &:hover {
+        background: #fde68a;
+        transform: scale(1.18);
+    }
+
+    &--nw { top: -7px; left: -7px; cursor: nwse-resize; }
+    &--ne { top: -7px; right: -7px; cursor: nesw-resize; }
+    &--sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+    &--se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+    &--n { top: -7px; left: 50%; transform: translateX(-50%); cursor: ns-resize; &:hover { transform: translateX(-50%) scale(1.18); } }
+    &--s { bottom: -7px; left: 50%; transform: translateX(-50%); cursor: ns-resize; &:hover { transform: translateX(-50%) scale(1.18); } }
+    &--e { right: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; &:hover { transform: translateY(-50%) scale(1.18); } }
+    &--w { left: -7px; top: 50%; transform: translateY(-50%); cursor: ew-resize; &:hover { transform: translateY(-50%) scale(1.18); } }
+}
+
+// Estado vacío de piso
+.plano-empty-floor {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    color: #a8a29e;
+    text-align: center;
+    padding: 1.5rem;
+    z-index: 5;
+
+    i {
+        font-size: 2rem;
+        color: rgba($luz-calida-ambar, 0.6);
+    }
+
+    p {
+        margin: 0;
+        font-size: 0.88rem;
+        font-weight: 600;
+    }
+}
+
+// ============================================================
+// VISTA MÓVIL RÁPIDA (<= 900px)
+// ============================================================
+.plano-mobile-grid {
+    display: none;
+}
+
+@media (max-width: 900px) {
+    .plano-mobile-only {
+        display: inline-flex;
+    }
+
+    .plano-canvas-viewport {
+        display: none;
+
+        &--mobile-show {
+            display: block;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+
+            .plano-canvas {
+                min-width: 720px;
+                min-height: 440px;
+            }
+        }
+    }
+
+    .plano-mobile-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+        gap: 0.65rem;
+        padding: 0.8rem;
+        background: $piso-piedra-base;
+    }
+
+    .mobile-mesa-card {
+        background: linear-gradient(145deg, $madera-roble-base, $madera-roble-sombra);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 12px;
+        padding: 0.7rem 0.6rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        cursor: pointer;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+
+        &--ocupada {
+            border-color: rgba(248, 113, 113, 0.7);
+            box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
+        }
+
+        &--seleccionada {
+            outline: 2.5px solid #38bdf8;
+        }
+
+        &__top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        &__title {
+            color: #ffffff;
+            font-size: 0.86rem;
+            font-weight: 900;
+            letter-spacing: 0.04em;
+        }
+
+        &__dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: $color-libre;
+            box-shadow: 0 0 6px $color-libre;
+
+            .mobile-mesa-card--ocupada & {
+                background: $color-ocupada;
+                box-shadow: 0 0 6px $color-ocupada;
+            }
+        }
+
+        &__tag {
+            font-size: 0.62rem;
+            font-weight: 700;
+            color: #fde68a;
+            text-transform: uppercase;
+        }
+
+        &__status {
+            font-size: 0.68rem;
+            font-weight: 700;
+            color: rgba(255, 255, 255, 0.88);
+        }
+
+        &__footer {
+            margin-top: 0.2rem;
+            padding-top: 0.25rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.16);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.68rem;
+            color: #ffffff;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+}
