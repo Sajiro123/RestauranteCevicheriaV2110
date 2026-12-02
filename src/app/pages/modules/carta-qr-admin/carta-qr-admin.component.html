@@ -1,0 +1,250 @@
+<p-toast />
+
+<div class="qr-admin-page">
+    <header class="qr-admin-head">
+        <div>
+            <h1>Carta Digital QR, WiFi y Buzón</h1>
+            <p>Administra los códigos QR de tus mesas, la red WiFi, reseñas de Google y mensajes de clientes.</p>
+        </div>
+
+        <div class="qr-admin-head-actions">
+            <button type="button" class="btn-outline" (click)="cargarTodo()">
+                <i class="pi pi-refresh"></i> Actualizar
+            </button>
+            <button type="button" class="btn-solid" (click)="abrirVistaCliente(baseOrigin + '/carta')">
+                <i class="pi pi-external-link"></i> Ver Carta Pública
+            </button>
+        </div>
+    </header>
+
+    <div *ngIf="!cargando && !tablaMigracionLista" class="sql-banner">
+        <i class="pi pi-database"></i>
+        <span>
+            Para guardar configuración, recibir pedidos QR de mesa y activar el buzón en la nube, ejecuta la migración
+            <code>supabase/migrations/20261130000100_create_carta_cliente_qr.sql</code> en el SQL Editor de tu proyecto Supabase.
+        </span>
+    </div>
+
+    <!-- Pestañas -->
+    <nav class="admin-tabs">
+        <button type="button" [class.active]="tabActiva === 'qrs'" (click)="tabActiva = 'qrs'">
+            <i class="pi pi-qrcode"></i> QRs por Mesa ({{ mesasQr.length }})
+        </button>
+        <button type="button" [class.active]="tabActiva === 'config'" (click)="tabActiva = 'config'">
+            <i class="pi pi-wifi"></i> WiFi, Google Reseñas y Ajustes
+        </button>
+        <button type="button" [class.active]="tabActiva === 'buzon'" (click)="tabActiva = 'buzon'">
+            <i class="pi pi-envelope"></i> Buzón de Sugerencias
+            <span *ngIf="sugerenciasNoLeidas > 0" class="tab-badge">{{ sugerenciasNoLeidas }}</span>
+        </button>
+    </nav>
+
+    <!-- ═══ TAB 1: QRS POR MESA ═══ -->
+    <section *ngIf="tabActiva === 'qrs'" class="admin-card">
+        <div class="qrs-toolbar">
+            <div class="domain-field">
+                <label for="domain-input">Dominio base para los QR:</label>
+                <div class="domain-row">
+                    <input id="domain-input" type="text" [(ngModel)]="baseOrigin" placeholder="https://tu-restaurante.com" />
+                    <button type="button" class="btn-outline" (click)="regenerarUrlsConDominio()">Aplicar</button>
+                </div>
+                <small class="hint" *ngIf="baseOrigin.includes('localhost') || baseOrigin.includes('127.0.0.1')">
+                    Para probar desde tu celular en la misma red WiFi, cambia <code>localhost</code> por la IP de tu PC (ej. <code>http://192.168.100.5:4200</code>) y presiona Aplicar.
+                </small>
+            </div>
+
+            <div class="qrs-actions-right">
+                <div class="piso-filter">
+                    <button type="button" [class.active]="filtroPiso === 'todos'" (click)="filtroPiso = 'todos'">Todos</button>
+                    <button type="button" [class.active]="filtroPiso === '1'" (click)="filtroPiso = '1'">Piso 1</button>
+                    <button type="button" [class.active]="filtroPiso === '2'" (click)="filtroPiso = '2'">Piso 2</button>
+                </div>
+                <button type="button" class="btn-solid" (click)="imprimirTodosLosQrs()" [disabled]="mesasQrFiltradas.length === 0">
+                    <i class="pi pi-print"></i> Imprimir QRs
+                </button>
+            </div>
+        </div>
+
+        <div class="qrs-grid">
+            <article *ngFor="let m of mesasQrFiltradas" class="qr-mesa-card">
+                <div class="qr-mesa-card__top">
+                    <strong>Mesa {{ m.numero }}</strong>
+                    <span class="piso-tag">Piso {{ m.piso }}</span>
+                </div>
+
+                <div class="qr-mesa-card__img">
+                    <img *ngIf="m.qrDataUrl" [src]="m.qrDataUrl" [alt]="'QR Mesa ' + m.numero" />
+                </div>
+
+                <div class="qr-mesa-card__code">Token: <code>{{ m.codigo_qr }}</code></div>
+
+                <div class="qr-mesa-card__btns">
+                    <button type="button" class="btn-sm" (click)="abrirVistaCliente(m.url)">
+                        <i class="pi pi-mobile"></i> Probar
+                    </button>
+                    <button type="button" class="btn-sm btn-sm--ghost" (click)="copiarUrl(m.url, 'Enlace Mesa ' + m.numero)">
+                        <i class="pi pi-copy"></i> Copiar
+                    </button>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <!-- ═══ TAB 2: CONFIG WIFI, GOOGLE RESEÑAS Y BIENVENIDA ═══ -->
+    <section *ngIf="tabActiva === 'config'" class="admin-card">
+        <div class="config-grid">
+            <div class="config-form">
+                <h3>Identidad y Estado de Pedidos QR</h3>
+                <div class="field-group">
+                    <label>Nombre del restaurante en la carta</label>
+                    <input type="text" [(ngModel)]="config.nombre_local" class="admin-input" />
+                </div>
+                <div class="field-group">
+                    <label>Subtítulo breve</label>
+                    <input type="text" [(ngModel)]="config.subtitulo" class="admin-input" />
+                </div>
+                <div class="field-group">
+                    <label>Foto de portada del negocio (Inicio QR — aparte del logo)</label>
+                    <div class="portada-upload-box">
+                        <div class="portada-preview" *ngIf="config.portada_url">
+                            <img [src]="config.portada_url" alt="Portada del negocio" />
+                        </div>
+                        <div class="portada-btns">
+                            <label class="btn-solid" style="cursor: pointer;">
+                                <i [class]="subiendoPortada ? 'pi pi-spin pi-spinner' : 'pi pi-image'"></i>
+                                <span>{{ subiendoPortada ? 'Subiendo...' : (config.portada_url ? 'Cambiar foto del negocio' : 'Subir foto del negocio') }}</span>
+                                <input type="file" accept="image/*" (change)="onSeleccionarPortada($event)" hidden [disabled]="subiendoPortada" />
+                            </label>
+                            <button *ngIf="config.portada_url" type="button" class="btn-outline" (click)="quitarPortada()">
+                                <i class="pi pi-trash"></i> Quitar
+                            </button>
+                        </div>
+                    </div>
+                    <small class="hint">Esta foto se muestra arriba en la pantalla de bienvenida; tu logo se muestra aparte en el medallón central.</small>
+                </div>
+
+                <div class="field-group">
+                    <label class="check-label">
+                        <input type="checkbox" [(ngModel)]="config.pedidos_qr_activos" />
+                        <span>Permitir que los clientes envíen pedidos desde las mesas (con aprobación del mesero)</span>
+                    </label>
+                </div>
+
+                <hr class="sep" />
+                <h3>Red WiFi para Clientes</h3>
+                <div class="two-col">
+                    <div class="field-group">
+                        <label>Nombre de red WiFi (SSID)</label>
+                        <input type="text" [(ngModel)]="config.wifi_ssid" (ngModelChange)="actualizarPreviewWifiQr()" placeholder="Ej: Cevicheria_Willy_Gratis" class="admin-input" />
+                    </div>
+                    <div class="field-group">
+                        <label>Contraseña WiFi</label>
+                        <input type="text" [(ngModel)]="config.wifi_password" (ngModelChange)="actualizarPreviewWifiQr()" placeholder="Ej: willy2026" class="admin-input" />
+                    </div>
+                </div>
+                <div class="field-group">
+                    <label>Seguridad de la red</label>
+                    <select [(ngModel)]="config.wifi_tipo" (ngModelChange)="actualizarPreviewWifiQr()" class="admin-input">
+                        <option value="WPA">WPA / WPA2 (Estándar)</option>
+                        <option value="nopass">Red abierta (Sin contraseña)</option>
+                        <option value="WEP">WEP</option>
+                    </select>
+                </div>
+
+                <hr class="sep" />
+                <h3>Reseña de Google Maps</h3>
+                <div class="field-group">
+                    <label>Enlace directo para dejar reseña en Google</label>
+                    <input type="url" [(ngModel)]="config.google_review_url" placeholder="https://g.page/r/TU_CODIGO/review" class="admin-input" />
+                    <small class="hint">Puedes obtenerlo en tu Perfil de Empresa de Google → "Solicitar reseñas".</small>
+                </div>
+
+                <div class="config-save-row">
+                    <button type="button" class="btn-solid" [disabled]="guardandoConfig" (click)="guardarConfig()">
+                        <i [class]="guardandoConfig ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
+                        <span>{{ guardandoConfig ? 'Guardando...' : 'Guardar Configuración' }}</span>
+                    </button>
+                </div>
+            </div>
+
+            <aside class="wifi-preview-panel">
+                <h4>Vista previa QR WiFi</h4>
+                <p>Los clientes verán este código y el botón de copiar clave en la carta digital.</p>
+                <div class="wifi-preview-card" *ngIf="wifiQrPreview; else sinWifi">
+                    <img [src]="wifiQrPreview" alt="QR WiFi" />
+                    <strong>{{ config.wifi_ssid }}</strong>
+                    <span *ngIf="config.wifi_tipo !== 'nopass'">Clave: <code>{{ config.wifi_password || '—' }}</code></span>
+                </div>
+                <ng-template #sinWifi>
+                    <div class="wifi-empty">
+                        <i class="pi pi-wifi"></i>
+                        <span>Ingresa el nombre de tu red WiFi para generar su QR automáticamente.</span>
+                    </div>
+                </ng-template>
+            </aside>
+        </div>
+    </section>
+
+    <!-- ═══ TAB 3: BUZÓN DE SUGERENCIAS ═══ -->
+    <section *ngIf="tabActiva === 'buzon'" class="admin-card">
+        <div class="buzon-kpis">
+            <div class="kpi-box">
+                <span>Mensajes totales</span>
+                <strong>{{ sugerencias.length }}</strong>
+            </div>
+            <div class="kpi-box">
+                <span>Sin leer</span>
+                <strong>{{ sugerenciasNoLeidas }}</strong>
+            </div>
+            <div class="kpi-box">
+                <span>Promedio estrellas</span>
+                <strong>{{ promedioEstrellas }} ★</strong>
+            </div>
+        </div>
+
+        <div class="buzon-filters">
+            <button type="button" [class.active]="filtroBuzon === 'todos'" (click)="filtroBuzon = 'todos'">Todos</button>
+            <button type="button" [class.active]="filtroBuzon === 'no_leidos'" (click)="filtroBuzon = 'no_leidos'">Sin leer</button>
+            <button type="button" [class.active]="filtroBuzon === 'sugerencia'" (click)="filtroBuzon = 'sugerencia'">Sugerencias</button>
+            <button type="button" [class.active]="filtroBuzon === 'felicitacion'" (click)="filtroBuzon = 'felicitacion'">Felicitaciones</button>
+            <button type="button" [class.active]="filtroBuzon === 'reclamo'" (click)="filtroBuzon = 'reclamo'">Reclamos</button>
+        </div>
+
+        <div *ngIf="sugerenciasFiltradas.length === 0" class="buzon-empty">
+            <i class="pi pi-inbox"></i>
+            <p>Aún no hay mensajes en esta vista del buzón.</p>
+        </div>
+
+        <div class="buzon-list" *ngIf="sugerenciasFiltradas.length > 0">
+            <article *ngFor="let sug of sugerenciasFiltradas" class="sug-card" [class.unread]="!sug.leido">
+                <div class="sug-card__top">
+                    <div class="sug-badges">
+                        <span class="tipo-tag" [ngClass]="'tipo-tag--' + sug.tipo">{{ sug.tipo }}</span>
+                        <span class="stars-tag">{{ sug.calificacion }} ★</span>
+                        <span class="mesa-tag" *ngIf="sug.numero_mesa">Mesa {{ sug.numero_mesa }}</span>
+                    </div>
+                    <span class="sug-date">{{ sug.created_at | date:'dd/MM/yyyy HH:mm' }}</span>
+                </div>
+
+                <p class="sug-msg">{{ sug.mensaje }}</p>
+
+                <div class="sug-footer">
+                    <span class="sug-author">
+                        <i class="pi pi-user"></i>
+                        {{ sug.nombre_contacto || 'Cliente anónimo' }}
+                        <span *ngIf="sug.telefono_contacto"> · {{ sug.telefono_contacto }}</span>
+                    </span>
+                    <div class="sug-actions">
+                        <button type="button" class="btn-sm btn-sm--ghost" (click)="toggleLeido(sug)">
+                            <i [class]="sug.leido ? 'pi pi-envelope' : 'pi pi-check'"></i>
+                            {{ sug.leido ? 'Marcar no leído' : 'Marcar leído' }}
+                        </button>
+                        <button type="button" class="btn-sm btn-sm--danger" (click)="eliminarSugerencia(sug)">
+                            <i class="pi pi-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            </article>
+        </div>
+    </section>
+</div>

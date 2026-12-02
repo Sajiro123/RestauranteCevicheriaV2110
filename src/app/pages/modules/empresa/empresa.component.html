@@ -1,117 +1,138 @@
-<div class="loader" *ngIf="loading">
-    <div class="spinner"></div>
-    <br />
+<div class="emp-loader" *ngIf="loading">
+    <div class="emp-spinner"></div>
     <p>Cargando datos de la empresa...</p>
 </div>
 
-
-<div class="card bg-white rounded-xl shadow-lg p-6 max-w-4xl mx-auto" *ngIf="!loading">
-    <div class="flex justify-between items-center mb-8 pb-4 border-b border-gray-200">
-        <h2 class="text-2xl font-bold text-gray-800">Datos de la Empresa</h2>
-        <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
-            <i class="pi pi-building text-blue-600 text-xl"></i>
+<div class="emp-page" *ngIf="!loading">
+    <!-- Cabecera limpia (fondo claro sin negro) -->
+    <header class="emp-head">
+        <div class="emp-head__icon"><i class="fa-solid fa-building"></i></div>
+        <div class="emp-head__text">
+            <h1>Datos de la Empresa</h1>
+            <p>Esta información aparece en comprobantes, tickets, barra superior y carta digital.</p>
         </div>
+        <button type="button" class="emp-btn emp-btn--primary" (click)="save()" [disabled]="saving">
+            <i [class]="saving ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
+            <span>{{ saving ? 'Guardando...' : 'Guardar cambios' }}</span>
+        </button>
+    </header>
+
+    <div *ngIf="mensaje" class="emp-alert" [class.emp-alert--err]="mensajeTipo === 'err'" role="status">
+        <i [class]="mensajeTipo === 'err' ? 'pi pi-exclamation-circle' : 'pi pi-check-circle'"></i>
+        <span>{{ mensaje }}</span>
     </div>
 
-    <div class="space-y-6">
-        <!-- Company Name -->
-        <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-            <label for="nombre_empresa" class="block text-sm font-semibold text-gray-700 mb-2">
-                Nombre de la Empresa <span class="text-red-500">*</span>
-            </label>
-            <input pInputText id="nombre_empresa" [(ngModel)]="form.nombre_empresa" name="nombre_empresa" required
-                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200" />
-        </div>
+    <div class="emp-layout">
+        <!-- Columna izquierda: Logo + Logo Carta lado a lado -->
+        <aside class="emp-card emp-brand">
+            <h2 class="emp-card__title"><i class="pi pi-images"></i> Identidad visual</h2>
 
-        <!-- RUC -->
-        <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-            <label for="ruc" class="block text-sm font-semibold text-gray-700 mb-2">
-                RUC <span class="text-red-500">*</span>
-            </label>
-            <input pInputText id="ruc" [(ngModel)]="form.ruc" name="ruc" required
-                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200" />
-        </div>
-
-        <!-- Address -->
-        <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-            <label for="direccion" class="block text-sm font-semibold text-gray-700 mb-2">
-                Dirección <span class="text-red-500">*</span>
-            </label>
-            <input pInputText id="direccion" [(ngModel)]="form.direccion" name="direccion" required
-                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200" />
-        </div>
-
-        <!-- Contact Info Row -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-                <label for="celular" class="block text-sm font-semibold text-gray-700 mb-2">
-                    Celular <span class="text-red-500">*</span>
-                </label>
-                <input pInputText id="celular" [(ngModel)]="form.celular" name="celular" required
-                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200" />
-            </div>
-
-            <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-                <label for="correo" class="block text-sm font-semibold text-gray-700 mb-2">
-                    Correo Electrónico <span class="text-red-500">*</span>
-                </label>
-                <input pInputText id="correo" [(ngModel)]="form.correo" name="correo" type="email" required
-                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200" />
-            </div>
-        </div>
-
-        <!-- Branches -->
-        <div class="bg-gray-50 rounded-lg p-6 transition-all duration-300 hover:shadow-md">
-            <label for="sedes" class="block text-sm font-semibold text-gray-700 mb-2">
-                Número de Sedes
-            </label>
-            <p-inputNumber [(ngModel)]="form.sedes" name="sedes" mode="decimal" [showButtons]="true" [min]="0"
-                [max]="100" class="w-full">
-            </p-inputNumber>
-        </div>
-
-        <!-- Logo Upload -->
-        <div
-            class="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 border-2 border-dashed border-blue-200 transition-all duration-300 hover:border-blue-400">
-            <label class="block text-sm font-semibold text-gray-700 mb-4">
-                Logo de la Empresa
-            </label>
-            <div class="flex flex-col md:flex-row items-center gap-6">
-                <div class="flex-shrink-0">
-                    <img *ngIf="hasCustomLogo" [src]="form.imagen" alt="Logo Personalizado"
-                        class="w-24 h-24 md:w-32 md:h-32 object-cover rounded-xl shadow-lg border-4 border-white" />
-                    <img *ngIf="!hasCustomLogo && form.imagen" [src]="form.imagen" alt="Logo Predeterminado"
-                        class="w-24 h-24 md:w-32 md:h-32 object-contain rounded-xl shadow-lg border-4 border-white bg-white p-2" />
-                    <div *ngIf="!form.imagen"
-                        class="w-24 h-24 md:w-32 md:h-32 bg-gray-200 rounded-xl flex items-center justify-center border-2 border-dashed border-gray-300">
-                        <i class="pi pi-image text-gray-400 text-2xl"></i>
+            <div class="emp-media-pair">
+                <!-- Logo del Negocio -->
+                <div class="emp-media-slot">
+                    <span class="emp-slot-label">Logo</span>
+                    <div class="emp-logo-box">
+                        <img *ngIf="form.imagen" [src]="form.imagen" alt="Logo de la empresa" />
+                        <div *ngIf="!form.imagen" class="emp-logo-empty">
+                            <i class="pi pi-image"></i>
+                            <span>Sin logo</span>
+                        </div>
+                    </div>
+                    <input type="file" (change)="onFileSelected($event, 'empresa')" accept="image/*" class="emp-hidden" #fileInput />
+                    <div class="emp-slot-actions">
+                        <button type="button" class="emp-btn emp-btn--soft emp-btn--sm" (click)="fileInput.click()" [disabled]="procesandoLogo">
+                            <i [class]="procesandoLogo ? 'pi pi-spin pi-spinner' : 'pi pi-upload'"></i>
+                            <span>{{ form.imagen ? 'Cambiar' : 'Subir' }}</span>
+                        </button>
+                        <button *ngIf="hasCustomLogo" type="button" class="emp-btn emp-btn--danger emp-btn--sm" (click)="clearLogo('empresa')" title="Quitar logo">
+                            <i class="pi pi-trash"></i>
+                        </button>
                     </div>
                 </div>
-                <div class="flex flex-col items-center md:items-start">
-                    <input type="file" (change)="onFileSelected($event)" accept="image/*" class="hidden" #fileInput />
-                    <div class="flex flex-col sm:flex-row gap-3">
-                        <p-button label="Seleccionar Imagen" icon="pi pi-upload" (click)="fileInput.click()"
-                            styleClass="p-button-raised p-button-info">
-                        </p-button>
-                        <p-button *ngIf="hasCustomLogo" label="Eliminar Logo" icon="pi pi-trash" (click)="clearLogo()"
-                            styleClass="p-button-raised p-button-danger" severity="danger">
-                        </p-button>
+
+                <!-- Fondo de la Carta (imagen superior de la Carta QR y registrada en Empresa) -->
+                <div class="emp-media-slot">
+                    <span class="emp-slot-label">Fondo de Carta</span>
+                    <div class="emp-logo-box emp-logo-box--cover">
+                        <img *ngIf="logoCarta" [src]="logoCarta" alt="Fondo de la Carta" />
+                        <div *ngIf="!logoCarta" class="emp-logo-empty">
+                            <i class="fa-solid fa-book-open"></i>
+                            <span>Sin fondo</span>
+                        </div>
                     </div>
-                    <p class="text-sm text-gray-500 mt-3 text-center md:text-left">
-                        <i class="pi pi-info-circle mr-2"></i>
-                        Formatos permitidos: JPG, PNG, GIF, WEBP (Máximo 5MB)
-                    </p>
+                    <input type="file" (change)="onFileSelected($event, 'carta')" accept="image/*" class="emp-hidden" #fileCartaInput />
+                    <div class="emp-slot-actions">
+                        <button type="button" class="emp-btn emp-btn--soft emp-btn--sm" (click)="fileCartaInput.click()" [disabled]="procesandoLogoCarta">
+                            <i [class]="procesandoLogoCarta ? 'pi pi-spin pi-spinner' : 'pi pi-upload'"></i>
+                            <span>{{ logoCarta ? 'Cambiar' : 'Subir' }}</span>
+                        </button>
+                        <button *ngIf="hasLogoCarta" type="button" class="emp-btn emp-btn--danger emp-btn--sm" (click)="clearLogo('carta')" title="Quitar Fondo de Carta">
+                            <i class="pi pi-trash"></i>
+                        </button>
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Save Button -->
-        <div class="pt-6 border-t border-gray-200">
-            <div class="flex justify-end">
-                <p-button label="Guardar Cambios" icon="pi pi-check" (click)="save()" [loading]="saving"
-                    styleClass="p-button-raised p-button-success px-6 py-3 text-lg">
-                </p-button>
+            <div class="emp-brand__summary">
+                <div class="emp-brand__name">{{ form.nombre_empresa || 'Nombre de tu empresa' }}</div>
+                <div class="emp-brand__ruc" *ngIf="form.ruc">RUC {{ form.ruc }}</div>
             </div>
-        </div>
+            <small class="emp-hint">JPG, PNG, GIF o WEBP · hasta 5 MB. <b>Logo</b> va al sistema y medallón; <b>Fondo de Carta</b> se registra en Empresa y portada QR.</small>
+        </aside>
+
+        <!-- Columna derecha: formulario compacto en 2 columnas -->
+        <section class="emp-card emp-form">
+            <h2 class="emp-card__title"><i class="pi pi-id-card"></i> Información general</h2>
+
+            <div class="emp-grid">
+                <div class="emp-field emp-field--full">
+                    <label for="nombre_empresa">Nombre de la empresa <b>*</b></label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-store"></i>
+                        <input id="nombre_empresa" type="text" [(ngModel)]="form.nombre_empresa" name="nombre_empresa" placeholder="Ej: El Puerto Cevichero de Willy" />
+                    </div>
+                </div>
+
+                <div class="emp-field">
+                    <label for="ruc">RUC <b>*</b></label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-hashtag"></i>
+                        <input id="ruc" type="text" inputmode="numeric" maxlength="11" [(ngModel)]="form.ruc" name="ruc" placeholder="11 dígitos" />
+                    </div>
+                </div>
+
+                <div class="emp-field">
+                    <label for="sedes">Número de sedes</label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-code-branch"></i>
+                        <input id="sedes" type="number" min="0" max="100" [(ngModel)]="form.sedes" name="sedes" />
+                    </div>
+                </div>
+
+                <div class="emp-field emp-field--full">
+                    <label for="direccion">Dirección <b>*</b></label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-location-dot"></i>
+                        <input id="direccion" type="text" [(ngModel)]="form.direccion" name="direccion" placeholder="Calle, número y distrito" />
+                    </div>
+                </div>
+
+                <div class="emp-field">
+                    <label for="celular">Celular <b>*</b></label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-phone"></i>
+                        <input id="celular" type="tel" [(ngModel)]="form.celular" name="celular" placeholder="999 999 999" />
+                    </div>
+                </div>
+
+                <div class="emp-field">
+                    <label for="correo">Correo electrónico <b>*</b></label>
+                    <div class="emp-input">
+                        <i class="fa-solid fa-envelope"></i>
+                        <input id="correo" type="email" [(ngModel)]="form.correo" name="correo" placeholder="contacto@tuempresa.com" />
+                    </div>
+                </div>
+            </div>
+        </section>
     </div>
 </div>

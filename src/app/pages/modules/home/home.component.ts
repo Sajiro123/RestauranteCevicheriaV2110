@@ -24,6 +24,7 @@ import { Router } from '@angular/router';
 import { SupabaseService } from '../../../services/supabase.service';
 import { EmpresaService, Empresa } from '../../service/empresa.service';
 import { ImpresoraService } from '../../service/impresora.service';
+import { CartaClienteService } from '../../service/carta-cliente.service';
 import { environment } from '../../../../environments/environment';
 import { PlanoMesasComponent } from './plano-mesas/plano-mesas.component';
 
@@ -55,6 +56,7 @@ export class HomeComponent {
     private autoSyncSubscription: Subscription | undefined;
     private pedidoWhatsAppSub: Subscription | undefined;
     private seleccionarEImprimirSub: Subscription | undefined;
+    private solicitudQrAceptadaSub: Subscription | undefined;
     private pedidosRealtimeChannel: any = null;
     private pedidosSyncInFlight: Promise<void> | null = null;
     private realtimeDebounceTimer: any = null;
@@ -162,7 +164,7 @@ export class HomeComponent {
     ultimoPlatoAgregadoId: number | null = null;
     private feedbackPlatoTimeout: any = null;
 
-    readonly categoriasAccesoRapido: Array<{ id: 'top' | 'todos' | number; label: string; icono: string }> = [
+    readonly categoriasAccesoRapidoBase: Array<{ id: 'top' | 'todos' | number; label: string; icono: string }> = [
         { id: 'top', label: 'Más Pedidos', icono: 'pi pi-bolt' },
         { id: 'todos', label: 'Todos', icono: 'pi pi-th-large' },
         { id: 1, label: 'Dúos', icono: 'pi pi-star' },
@@ -171,8 +173,10 @@ export class HomeComponent {
         { id: 4, label: 'Piqueos', icono: 'pi pi-compass' },
         { id: 5, label: 'Bebidas', icono: 'pi pi-shop' },
         { id: 7, label: 'Porciones', icono: 'pi pi-circle' },
+        { id: 8, label: 'Promociones', icono: 'pi pi-tags' },
         { id: 6, label: 'Otros', icono: 'pi pi-ellipsis-h' }
     ];
+    categoriasAccesoRapido: Array<{ id: 'top' | 'todos' | number; label: string; icono: string }> = [...this.categoriasAccesoRapidoBase];
 
     // Ranking semilla real obtenido del historial de ventas del restaurante
     private readonly RANKING_SEMILLA_VENTAS: Record<number, number> = {
@@ -302,7 +306,8 @@ export class HomeComponent {
         private http: HttpClient,
         private supabaseService: SupabaseService,
         private empresaService: EmpresaService,
-        private impresoraService: ImpresoraService
+        private impresoraService: ImpresoraService,
+        private cartaClienteService: CartaClienteService
     ) {
         this.voucherForm = this.fb.group({
             descripcion: ['Vale de delivery'],
@@ -428,6 +433,18 @@ export class HomeComponent {
             }, 350);
         });
 
+        // Escuchar pedidos aceptados desde la Carta QR de mesas
+        this.solicitudQrAceptadaSub = this.cartaClienteService.solicitudAceptada$.subscribe(async ({ solicitud, idpedido }) => {
+            await this.ListarPedidos(true);
+            this.messageService.add({
+                severity: 'success',
+                summary: `Mesa ${solicitud.numero_mesa} confirmada`,
+                detail: `Pedido QR #${idpedido || ''} registrado correctamente.`,
+                life: 3500
+            });
+            this.cd.detectChanges();
+        });
+
         // Iniciar sincronización en tiempo real para todos los pedidos de salón y delivery
         this.iniciarRealtimePedidos();
     }
@@ -460,6 +477,9 @@ export class HomeComponent {
         }
         if (this.seleccionarEImprimirSub) {
             this.seleccionarEImprimirSub.unsubscribe();
+        }
+        if (this.solicitudQrAceptadaSub) {
+            this.solicitudQrAceptadaSub.unsubscribe();
         }
         if (this.pedidosRealtimeChannel) {
             try {
@@ -1033,6 +1053,24 @@ export class HomeComponent {
         this.platosMasPedidos = ordenados
             .filter((p) => !this.platoTaper || Number(p.idproducto) !== Number(this.platoTaper.idproducto))
             .slice(0, 14);
+
+        const baseIds = new Set(this.categoriasAccesoRapidoBase.map((c) => c.id));
+        const extrasMap = new Map<number, string>();
+        for (const p of ordenados) {
+            const idCat = Number(p.idcategoria);
+            const nomCat = String(p.categoria?.nombre || '').trim();
+            if (idCat && nomCat && !baseIds.has(idCat) && !extrasMap.has(idCat)) {
+                extrasMap.set(idCat, nomCat);
+            }
+        }
+        const extras = Array.from(extrasMap.entries()).map(([id, label]) => ({
+            id,
+            label,
+            icono: 'pi pi-tags'
+        }));
+        const todosMenosOtros = this.categoriasAccesoRapidoBase.filter((c) => c.id !== 6);
+        const otros = this.categoriasAccesoRapidoBase.find((c) => c.id === 6);
+        this.categoriasAccesoRapido = [...todosMenosOtros, ...extras, ...(otros ? [otros] : [])];
     }
 
     private normalizarTextoBusqueda(texto: string): string {
@@ -1117,6 +1155,7 @@ export class HomeComponent {
             case 5: return 'Bebida';
             case 6: return 'Otros';
             case 7: return 'Porci\u00f3n';
+            case 8: return 'Promoci\u00f3n';
             default: return plato?.categoria?.nombre || 'Carta';
         }
     }

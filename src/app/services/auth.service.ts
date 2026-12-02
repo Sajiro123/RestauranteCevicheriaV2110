@@ -1,5 +1,5 @@
-import { Injectable, Inject } from '@angular/core';
-import { BehaviorSubject, Observable } from 'rxjs';
+import { Injectable, Inject, NgZone, OnDestroy } from '@angular/core';
+import { BehaviorSubject, Observable, Subscription, interval } from 'rxjs';
 import { SupabaseService } from './supabase.service';
 import { Router } from '@angular/router';
 import { MenuService } from '../pages/service/menu.service';
@@ -28,27 +28,60 @@ export interface User {
 @Injectable({
     providedIn: 'root'
 })
-export class AuthService {
+export class AuthService implements OnDestroy {
     private currentUserSubject = new BehaviorSubject<User | null>(null);
     public currentUser$ = this.currentUserSubject.asObservable();
     private isAuthenticatedSubject = new BehaviorSubject<boolean>(false);
     public isAuthenticated$ = this.isAuthenticatedSubject.asObservable();
 
     private readonly SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 horas
+    private readonly MASTER_SESSION_TABLE = 'sesion_usuario_master';
 
     /** Razón del cierre de sesión forzado (para mostrar mensaje en login) */
     public sessionClosedReason: string | null = null;
 
     /** Canal Realtime activo */
     private realtimeChannel: any = null;
+    private realtimeRetryTimer: any = null;
+    private sessionPollingSub: Subscription | null = null;
+    private activeSessionToken: string | null = null;
+    private activeSessionKey: string | null = null;
+    private masterSessionTableUnavailable = false;
+    private sessionCheckInFlight = false;
+    private lastMasterValidateAt = 0;
+    private readonly onWindowFocusOrVisible = () => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            this.verificarSesionUnicaAhora();
+        }
+    };
+    private readonly onStorageSync = (ev: StorageEvent) => {
+        if (ev.key !== 'currentUser' || !this.activeSessionToken) return;
+        if (!ev.newValue) {
+            this.expulsarSesionActual('Tu sesión fue cerrada.', false);
+            return;
+        }
+        try {
+            const next = JSON.parse(ev.newValue);
+            if (next?.sessionToken && next.sessionToken !== this.activeSessionToken) {
+                this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión desde otra pestaña o dispositivo.', true);
+            }
+        } catch {
+            // ignore malformed storage
+        }
+    };
 
     constructor(
         private supabaseService: SupabaseService,
         private saasMasterService: SaasMasterService,
         @Inject(MenuService) private menuService: MenuService,
-        private router: Router
+        private router: Router,
+        private ngZone: NgZone
     ) {
         this.checkStoredSession();
+    }
+
+    ngOnDestroy(): void {
+        this.detenerVigilanciaSesion();
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -86,9 +119,9 @@ export class AuthService {
             this.currentUserSubject.next(user);
             this.isAuthenticatedSubject.next(true);
 
-            // Reanudar vigilancia Realtime de sesión y estado
-            if (parsed.sessionToken && parsed.idusuario) {
-                this.watchSessionToken(parsed.idusuario, parsed.sessionToken);
+            // Reanudar vigilancia Realtime de sesión y estado (soporta UUID de SaaS Master y ID numérico)
+            if (parsed.sessionToken && (parsed.idusuario || parsed.email || parsed.username)) {
+                this.watchSessionToken(user, parsed.sessionToken, false);
             }
 
             // Verificar inmediatamente en segundo plano si el usuario o negocio siguen activos
@@ -165,63 +198,318 @@ export class AuthService {
         localStorage.removeItem('saas_master_token');
         localStorage.removeItem('tenant_id');
         localStorage.removeItem('subdominio');
-        this.unsubscribeRealtime();
+        this.detenerVigilanciaSesion();
+    }
+
+    private getSessionKey(user: Partial<User> | number | string): string {
+        if (typeof user === 'number' || typeof user === 'string') {
+            return String(user).trim().toLowerCase();
+        }
+        return String(user.idusuario || user.email || user.username || '').trim().toLowerCase();
+    }
+
+    private isTableMissingError(error: any): boolean {
+        const msg = String(error?.message || '').toLowerCase();
+        const code = String(error?.code || '');
+        return error?.status === 404 || code === 'PGRST205' || code === '42P01' || msg.includes('could not find the table') || msg.includes('does not exist');
+    }
+
+    private expulsarSesionActual(motivo: string, preserveNewerLocalStorage: boolean = false): void {
+        if (!this.activeSessionToken && !this.isAuthenticatedSubject.value) return;
+
+        let localTieneOtraSesion = false;
+        try {
+            const raw = localStorage.getItem('currentUser');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed?.sessionToken && parsed.sessionToken !== this.activeSessionToken) {
+                    localTieneOtraSesion = true;
+                }
+            }
+        } catch {}
+
+        this.ngZone.run(() => {
+            this.sessionClosedReason = motivo;
+            if (preserveNewerLocalStorage || localTieneOtraSesion) {
+                // Otro tab del mismo navegador escribió una sesión más reciente; no borrar su localStorage
+                this.detenerVigilanciaSesion();
+                this.currentUserSubject.next(null);
+                this.isAuthenticatedSubject.next(false);
+                this.router.navigate(['/auth/login']);
+            } else {
+                this.logout(true);
+            }
+        });
+    }
+
+    /**
+     * Registra en Supabase el token único de la sesión recién iniciada desde SaaS Master
+     * para que cualquier otro dispositivo con el mismo usuario sea expulsado al instante.
+     */
+    private async registrarSesionActivaEnServidor(user: User, sessionToken: string): Promise<void> {
+        const sessionKey = this.getSessionKey(user);
+        if (!sessionKey) return;
+
+        // 1. Guardar en tabla dedicada para usuarios SaaS Master (UUID / email)
+        if (!this.masterSessionTableUnavailable) {
+            try {
+                const { error } = await this.supabaseService.client.from(this.MASTER_SESSION_TABLE).upsert(
+                    {
+                        usuario_id: sessionKey,
+                        email: user.email || null,
+                        username: user.username || null,
+                        tenant_id: user.tenantId || null,
+                        session_token: sessionToken,
+                        updated_at: new Date().toISOString()
+                    },
+                    { onConflict: 'usuario_id' }
+                );
+                if (error) {
+                    if (this.isTableMissingError(error)) {
+                        this.masterSessionTableUnavailable = true;
+                    } else {
+                        console.warn('[Auth] No se pudo registrar sesion_usuario_master:', error.message);
+                    }
+                }
+            } catch (err) {
+                console.warn('[Auth] Error registrando sesion_usuario_master:', err);
+            }
+        }
+
+        // 2. Sincronizar también en tabla local usuario (por idusuario numérico o username coincidente)
+        try {
+            const isNumeric = typeof user.idusuario === 'number' || (!isNaN(Number(user.idusuario)) && !String(user.idusuario).includes('-'));
+            if (isNumeric) {
+                await this.supabaseService.client.from('usuario').update({ session_token: sessionToken }).eq('idusuario', Number(user.idusuario));
+            } else if (user.username) {
+                await this.supabaseService.client.from('usuario').update({ session_token: sessionToken }).ilike('username', user.username);
+            }
+        } catch (err) {
+            console.warn('[Auth] Error sincronizando session_token en usuario:', err);
+        }
+    }
+
+    private async verificarSesionUnicaAhora(): Promise<void> {
+        const user = this.getCurrentUser();
+        const myToken = this.activeSessionToken;
+        const sessionKey = this.activeSessionKey;
+        if (!user || !myToken || !sessionKey || this.sessionCheckInFlight) return;
+
+        this.sessionCheckInFlight = true;
+        try {
+            // 1. Verificar en tabla de sesiones SaaS Master
+            if (!this.masterSessionTableUnavailable) {
+                const { data, error } = await this.supabaseService.client
+                    .from(this.MASTER_SESSION_TABLE)
+                    .select('session_token')
+                    .eq('usuario_id', sessionKey)
+                    .maybeSingle();
+
+                if (error && this.isTableMissingError(error)) {
+                    this.masterSessionTableUnavailable = true;
+                } else if (!error && data?.session_token && data.session_token !== myToken) {
+                    console.warn('[Auth] Sesión desplazada detectada en sesion_usuario_master.');
+                    this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
+                    return;
+                }
+            }
+
+            // 2. Verificar también en tabla usuario si existe coincidencia (por idusuario o username)
+            const isNumeric = typeof user.idusuario === 'number' || (!isNaN(Number(user.idusuario)) && !String(user.idusuario).includes('-'));
+            const query = this.supabaseService.client.from('usuario').select('session_token, estado');
+            const { data: dbUser, error: userErr } = isNumeric
+                ? await query.eq('idusuario', Number(user.idusuario)).maybeSingle()
+                : user.username
+                    ? await query.ilike('username', user.username).maybeSingle()
+                    : { data: null, error: null };
+
+            if (!userErr && dbUser) {
+                if (dbUser.estado === '0' || dbUser.estado === 0) {
+                    this.expulsarSesionActual('Tu cuenta o el acceso al sistema ha sido suspendido por administración.');
+                    return;
+                }
+                if (dbUser.session_token && dbUser.session_token !== myToken) {
+                    console.warn('[Auth] Sesión desplazada detectada en usuario.');
+                    this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
+                    return;
+                }
+            }
+
+            // 3. Validar sesión única autoritativa en SaaS Master API (/api/v1/auth/validate)
+            const saasToken = localStorage.getItem('saas_master_token') || user.token;
+            const ahora = Date.now();
+            if (saasToken && ahora - this.lastMasterValidateAt >= 15000) {
+                this.lastMasterValidateAt = ahora;
+                const masterCheck = await this.saasMasterService.validateSession(saasToken);
+                if (masterCheck && masterCheck.valid === false) {
+                    const reason = masterCheck.reason || '';
+                    if (reason === 'USER_INACTIVE') {
+                        this.expulsarSesionActual('Tu cuenta o el acceso al sistema ha sido suspendido por administración.');
+                    } else if (reason === 'TENANT_INACTIVE') {
+                        this.expulsarSesionActual('La membresía del restaurante se encuentra inactiva. Comunícate con soporte.');
+                    } else if (reason === 'SESSION_REPLACED') {
+                        this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
+                    } else if (reason === 'TOKEN_INVALID') {
+                        this.expulsarSesionActual('Tu sesión expiró o dejó de ser válida. Vuelve a iniciar sesión.');
+                    }
+                    return;
+                }
+            }
+        } catch (err) {
+            console.warn('[Auth] Error verificando sesión única:', err);
+        } finally {
+            this.sessionCheckInFlight = false;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────
-    // Realtime: vigilar session_token y estado activo
+    // Realtime + Broadcast + Polling: vigilar session_token único
     // ─────────────────────────────────────────────────────────────
 
-    private watchSessionToken(idusuario: number | string, myToken: string) {
-        this.unsubscribeRealtime();
+    private watchSessionToken(userOrId: User | number | string, myToken: string, notificarOtrosDispositivos: boolean = false) {
+        this.detenerVigilanciaSesion();
 
-        if (typeof idusuario !== 'number' || isNaN(idusuario)) {
-            return;
+        const userObj: User =
+            typeof userOrId === 'object'
+                ? userOrId
+                : ({ idusuario: userOrId, username: String(userOrId), nombre: String(userOrId) } as User);
+
+        const sessionKey = this.getSessionKey(userObj);
+        if (!sessionKey || !myToken) return;
+
+        this.activeSessionToken = myToken;
+        this.activeSessionKey = sessionKey;
+
+        console.log(`[Auth] Iniciando vigilancia de sesión única para ${sessionKey}. Token: ${myToken.substring(0, 8)}...`);
+
+        // Verificación inmediata al restaurar sesión (por si otro dispositivo entró mientras este estaba apagado)
+        if (!notificarOtrosDispositivos) {
+            this.verificarSesionUnicaAhora();
         }
 
-        console.log(`[Auth] Iniciando vigilancia Realtime para usuario ${idusuario}. Mi token: ${myToken.substring(0, 8)}...`);
+        let pendingBroadcast = notificarOtrosDispositivos;
+        const channelName = `session_master_${sessionKey.replace(/[^a-z0-9_-]/gi, '_')}`;
 
-        this.realtimeChannel = this.supabaseService.client
-            .channel(`session_watch_${idusuario}`)
-            .on(
+        const canal = this.supabaseService.client
+            .channel(channelName, { config: { broadcast: { self: false } } })
+            .on('broadcast', { event: 'session-replaced' }, (msg: any) => {
+                const newToken = msg?.payload?.sessionToken;
+                if (newToken && newToken !== myToken) {
+                    console.warn('[Auth] ⚠️ Nueva sesión detectada vía Broadcast. Expulsando sesión actual...');
+                    this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
+                }
+            });
+
+        // Escuchar postgres_changes en sesion_usuario_master (UUID / SaaS Master)
+        if (!this.masterSessionTableUnavailable) {
+            canal.on(
+                'postgres_changes',
+                {
+                    event: '*',
+                    schema: 'public',
+                    table: this.MASTER_SESSION_TABLE,
+                    filter: `usuario_id=eq.${sessionKey}`
+                },
+                (payload: any) => {
+                    const newToken = payload.new?.session_token;
+                    if (newToken && newToken !== myToken) {
+                        console.warn('[Auth] ⚠️ Sesión desplazada detectada en BD (sesion_usuario_master).');
+                        this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
+                    }
+                }
+            );
+        }
+
+        // Escuchar postgres_changes también en tabla usuario si aplica
+        const isNumeric = typeof userObj.idusuario === 'number' || (!isNaN(Number(userObj.idusuario)) && !String(userObj.idusuario).includes('-'));
+        if (isNumeric) {
+            canal.on(
                 'postgres_changes',
                 {
                     event: 'UPDATE',
                     schema: 'public',
                     table: 'usuario',
-                    filter: `idusuario=eq.${idusuario}`
+                    filter: `idusuario=eq.${Number(userObj.idusuario)}`
                 },
                 (payload: any) => {
                     const newToken = payload.new?.session_token;
                     const nuevoEstado = payload.new?.estado;
-                    console.log(`[Auth] Cambio detectado en usuario. Nuevo token: ${newToken?.substring(0, 8)}... | Estado: ${nuevoEstado}`);
-
-                    // Si el estado pasó a inactivo ('0'), expulsar al instante
                     if (nuevoEstado === '0' || nuevoEstado === 0) {
-                        console.warn('[Auth] ⛔ Kill-Switch activado en tiempo real: Usuario suspendido.');
-                        this.sessionClosedReason = 'Tu cuenta o el acceso al sistema ha sido suspendido por administración.';
-                        this.logout(true);
+                        this.expulsarSesionActual('Tu cuenta o el acceso al sistema ha sido suspendido por administración.');
                         return;
                     }
-
-                    // Si se inició sesión desde otro dispositivo
                     if (newToken && newToken !== myToken) {
-                        console.warn('[Auth] ⚠️ Sesión desplazada. Cerrando esta sesión...');
-                        this.sessionClosedReason = 'Tu sesión fue cerrada porque iniciaste sesión desde otro dispositivo.';
-                        this.logout(true);
-                    } else if (newToken === myToken) {
-                        console.log('[Auth] Token coincide. Esta sesión sigue activa.');
+                        this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
                     }
                 }
-            )
-            .subscribe((status: string) => {
-                console.log(`[Auth] Estado Realtime: ${status}`);
-            });
+            );
+        }
+
+        this.realtimeChannel = canal.subscribe((status: string) => {
+            console.log(`[Auth] Estado Realtime sesión única: ${status}`);
+            if (status === 'SUBSCRIBED' && pendingBroadcast) {
+                pendingBroadcast = false;
+                try {
+                    canal.send({
+                        type: 'broadcast',
+                        event: 'session-replaced',
+                        payload: { usuarioId: sessionKey, sessionToken: myToken, ts: Date.now() }
+                    });
+                } catch {}
+            } else if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') && this.activeSessionToken === myToken && !this.realtimeRetryTimer) {
+                this.realtimeRetryTimer = setTimeout(() => {
+                    this.realtimeRetryTimer = null;
+                    if (this.activeSessionToken === myToken && this.getCurrentUser()) {
+                        this.watchSessionToken(this.getCurrentUser()!, myToken, false);
+                    }
+                }, 5000);
+            }
+        });
+
+        // Respaldo cada 10 s + al volver a enfocar pestaña / celular
+        this.sessionPollingSub = interval(10000).subscribe(() => {
+            if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                this.verificarSesionUnicaAhora();
+            }
+        });
+
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', this.onWindowFocusOrVisible);
+        }
+        if (typeof window !== 'undefined') {
+            window.addEventListener('focus', this.onWindowFocusOrVisible);
+            window.addEventListener('online', this.onWindowFocusOrVisible);
+            window.addEventListener('storage', this.onStorageSync);
+        }
+    }
+
+    private detenerVigilanciaSesion() {
+        this.activeSessionToken = null;
+        this.activeSessionKey = null;
+        if (this.realtimeRetryTimer) {
+            clearTimeout(this.realtimeRetryTimer);
+            this.realtimeRetryTimer = null;
+        }
+        if (this.sessionPollingSub) {
+            this.sessionPollingSub.unsubscribe();
+            this.sessionPollingSub = null;
+        }
+        if (typeof document !== 'undefined') {
+            document.removeEventListener('visibilitychange', this.onWindowFocusOrVisible);
+        }
+        if (typeof window !== 'undefined') {
+            window.removeEventListener('focus', this.onWindowFocusOrVisible);
+            window.removeEventListener('online', this.onWindowFocusOrVisible);
+            window.removeEventListener('storage', this.onStorageSync);
+        }
+        this.unsubscribeRealtime();
     }
 
     private unsubscribeRealtime() {
         if (this.realtimeChannel) {
-            this.supabaseService.client.removeChannel(this.realtimeChannel);
+            try {
+                this.supabaseService.client.removeChannel(this.realtimeChannel);
+            } catch {}
             this.realtimeChannel = null;
         }
     }
@@ -285,8 +573,8 @@ export class AuthService {
             // Fetch menu data correspondiente al perfil
             const menuData = await this.fetchAndStoreMenuData(idperfil);
 
-            // Generar sessionToken
-            const sessionToken = this.generateSessionToken();
+            // Usar sessionToken emitido por SaaS Master (o generar uno local si aún no viene)
+            const sessionToken = authData.sessionToken || this.generateSessionToken();
 
             // Guardar sesión en localStorage
             const userData = {
@@ -305,6 +593,10 @@ export class AuthService {
             // Actualizar observables
             this.currentUserSubject.next(user);
             this.isAuthenticatedSubject.next(true);
+
+            // Persistir token único en BD e iniciar vigilancia + notificar expulsión a otras sesiones
+            await this.registrarSesionActivaEnServidor(user, sessionToken);
+            this.watchSessionToken(user, sessionToken, true);
 
             return { success: true, user };
         } catch (error: any) {
@@ -327,6 +619,7 @@ export class AuthService {
             }
             const menuData = data || [];
             localStorage.setItem('userMenuData', JSON.stringify(menuData));
+            localStorage.setItem('userMenuDataVersion', '3');
             return menuData;
         } catch (error) {
             console.error('Error fetching menu data:', error);

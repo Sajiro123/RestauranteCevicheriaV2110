@@ -4,6 +4,7 @@ import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } 
 import { ImportsModule } from '../../../imports';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { SupabaseService } from '../../../../services/supabase.service';
+import { CartaClienteService } from '../../../service/carta-cliente.service';
 import { Table } from 'primeng/table';
 
 @Component({
@@ -30,16 +31,99 @@ export class ProductosComponent {
     filteredProductos: any[] = [];
     loading: boolean = false;
     searchTerm: string = '';
+    subiendoImagen: boolean = false;
+    subiendoModelo3d: boolean = false;
+    mostrarNuevaCategoria: boolean = false;
+    nuevaCategoriaNombre: string = '';
+    creandoCategoria: boolean = false;
 
-    constructor(private supabaseService: SupabaseService, private messageService: MessageService, private confirmationService: ConfirmationService, private fb: FormBuilder) {
+    constructor(
+        private supabaseService: SupabaseService,
+        private cartaService: CartaClienteService,
+        private messageService: MessageService,
+        private confirmationService: ConfirmationService,
+        private fb: FormBuilder
+    ) {
         this.productoForm = this.fb.group({
             nombre: ['', [Validators.required, Validators.minLength(2)]],
             preciounitario: [0, [Validators.required, Validators.min(0)]],
             idcategoria: ['', Validators.required],
             acronimo: ['', [Validators.required, Validators.maxLength(20)]],
             numero_carta: [null, [Validators.min(0)]],
-            en_chatbot: [false]
+            en_chatbot: [false],
+            imagen: [''],
+            descripcion_carta: [''],
+            modelo_3d_url: [''],
+            mostrar_en_carta: [true],
+            disponible_hoy: [true]
         });
+    }
+
+    getImagenValida(imagen: any): string | null {
+        return this.cartaService.normalizarUrlImagen(imagen);
+    }
+
+    async onSeleccionarImagenPlato(event: Event): Promise<void> {
+        const input = event.target as HTMLInputElement;
+        const file = input?.files?.[0];
+        if (!file) return;
+        this.subiendoImagen = true;
+        try {
+            const { url, viaStorage } = await this.cartaService.subirImagenPlato(file, this.producto?.idproducto);
+            this.productoForm.patchValue({ imagen: url });
+            this.messageService.add({
+                severity: 'success',
+                summary: 'Foto cargada',
+                detail: viaStorage
+                    ? 'Imagen optimizada y subida a Supabase Storage.'
+                    : 'Imagen optimizada y lista para guardar en el producto.',
+                life: 2800
+            });
+        } catch (err: any) {
+            this.messageService.add({
+                severity: 'error',
+                summary: 'Error al subir foto',
+                detail: err?.message || 'No se pudo procesar la imagen seleccionada.',
+                life: 4000
+            });
+        } finally {
+            this.subiendoImagen = false;
+            if (input) input.value = '';
+        }
+    }
+
+    quitarImagenPlato(): void {
+        this.productoForm.patchValue({ imagen: '' });
+    }
+
+    async onSeleccionarModelo3d(event: Event): Promise<void> {
+        const input = event.target as HTMLInputElement;
+        const file = input?.files?.[0];
+        if (!file) return;
+        this.subiendoModelo3d = true;
+        try {
+            const res = await this.cartaService.subirModelo3dPlato(file, this.producto?.idproducto);
+            if (!res.success || !res.url) {
+                throw new Error(res.error || 'No se pudo subir el modelo 3D.');
+            }
+            this.productoForm.patchValue({ modelo_3d_url: res.url });
+            this.messageService.add({
+                severity: 'success',
+                summary: 'Modelo 3D cargado',
+                detail: 'Archivo .glb listo para visualizarse en 3D real en la carta QR.',
+                life: 3200
+            });
+        } catch (err: any) {
+            this.messageService.add({
+                severity: 'warn',
+                summary: 'Modelo 3D',
+                detail: err?.message || 'No se pudo subir el archivo .glb.',
+                life: 4500
+            });
+        } finally {
+            this.subiendoModelo3d = false;
+            if (input) input.value = '';
+        }
     }
 
     // Métricas para los KPI cards
@@ -188,6 +272,54 @@ export class ProductosComponent {
         }
     }
 
+    async crearCategoriaRapida(): Promise<void> {
+        const nombre = (this.nuevaCategoriaNombre || '').trim();
+        if (nombre.length < 2) {
+            this.messageService.add({ severity: 'warn', summary: 'Aviso', detail: 'Escribe un nombre válido de categoría.' });
+            return;
+        }
+        const existente = this.categorias.find(
+            (c) => String(c.nombre || '').trim().toLowerCase() === nombre.toLowerCase()
+        );
+        if (existente) {
+            this.productoForm.patchValue({ idcategoria: existente.idcategoria });
+            this.mostrarNuevaCategoria = false;
+            this.nuevaCategoriaNombre = '';
+            return;
+        }
+
+        this.creandoCategoria = true;
+        try {
+            const { data, error } = await this.supabaseService.client
+                .from('categoria')
+                .insert({ nombre })
+                .select()
+                .single();
+
+            if (error) throw error;
+            await this.loadCategorias();
+            if (data?.idcategoria) {
+                this.productoForm.patchValue({ idcategoria: data.idcategoria });
+            }
+            this.nuevaCategoriaNombre = '';
+            this.mostrarNuevaCategoria = false;
+            this.messageService.add({
+                severity: 'success',
+                summary: 'Categoría creada',
+                detail: `"${nombre}" ya está disponible en POS y Carta QR.`,
+                life: 2800
+            });
+        } catch (err: any) {
+            this.messageService.add({
+                severity: 'error',
+                summary: 'Error',
+                detail: err?.message || 'No se pudo crear la categoría.'
+            });
+        } finally {
+            this.creandoCategoria = false;
+        }
+    }
+
     openNew() {
         this.producto = {};
         this.productoForm.reset({
@@ -196,7 +328,12 @@ export class ProductosComponent {
             idcategoria: '',
             acronimo: '',
             numero_carta: null,
-            en_chatbot: false
+            en_chatbot: false,
+            imagen: '',
+            descripcion_carta: '',
+            modelo_3d_url: '',
+            mostrar_en_carta: true,
+            disponible_hoy: true
         });
         this.submitted = false;
         this.isEditing = false;
@@ -211,7 +348,12 @@ export class ProductosComponent {
             preciounitario: producto.preciounitario,
             idcategoria: producto.idcategoria,
             acronimo: producto.acronimo,
-            en_chatbot: !!producto.en_chatbot
+            en_chatbot: !!producto.en_chatbot,
+            imagen: this.getImagenValida(producto.imagen) || '',
+            descripcion_carta: producto.descripcion_carta || '',
+            modelo_3d_url: producto.modelo_3d_url || '',
+            mostrar_en_carta: producto.mostrar_en_carta !== false,
+            disponible_hoy: producto.disponible_hoy !== false
         });
         this.isEditing = true;
         this.productoDialog = true;
@@ -293,41 +435,50 @@ export class ProductosComponent {
             const formData = this.productoForm.value;
 
             try {
-                const payload = {
+                const basePayload: any = {
                     nombre: formData.nombre,
                     preciounitario: formData.preciounitario,
                     idcategoria: formData.idcategoria,
                     acronimo: formData.acronimo,
                     numero_carta: formData.numero_carta,
-                    en_chatbot: !!formData.en_chatbot
+                    en_chatbot: !!formData.en_chatbot,
+                    imagen: formData.imagen || null
                 };
 
-                if (this.isEditing) {
-                    const { error } = await this.supabaseService.client
-                        .from('producto')
-                        .update(payload)
-                        .eq('idproducto', this.producto.idproducto);
+                const extendedPayload: any = {
+                    ...basePayload,
+                    descripcion_carta: (formData.descripcion_carta || '').trim() || null,
+                    modelo_3d_url: (formData.modelo_3d_url || '').trim() || null,
+                    mostrar_en_carta: formData.mostrar_en_carta !== false,
+                    disponible_hoy: formData.disponible_hoy !== false
+                };
 
-                    if (error) throw error;
+                const persist = async (payloadToSave: any) => {
+                    if (this.isEditing) {
+                        return this.supabaseService.client
+                            .from('producto')
+                            .update(payloadToSave)
+                            .eq('idproducto', this.producto.idproducto);
+                    }
+                    return this.supabaseService.client.from('producto').insert(payloadToSave);
+                };
 
-                    this.messageService.add({
-                        severity: 'success',
-                        summary: 'Exitoso',
-                        detail: 'Producto actualizado',
-                        life: 3000
-                    });
-                } else {
-                    const { error } = await this.supabaseService.client.from('producto').insert(payload);
+                let { error } = await persist(extendedPayload);
 
-                    if (error) throw error;
-
-                    this.messageService.add({
-                        severity: 'success',
-                        summary: 'Exitoso',
-                        detail: 'Producto creado',
-                        life: 3000
-                    });
+                // Si aún no se ejecutó la migración SQL de columnas de Carta QR, reintentar con payload base + imagen
+                if (error && this.cartaService.isMissingRelationError(error)) {
+                    const retry = await persist(basePayload);
+                    error = retry.error;
                 }
+
+                if (error) throw error;
+
+                this.messageService.add({
+                    severity: 'success',
+                    summary: 'Exitoso',
+                    detail: this.isEditing ? 'Producto actualizado' : 'Producto creado',
+                    life: 3000
+                });
 
                 this.productoDialog = false;
                 this.loadProductos();

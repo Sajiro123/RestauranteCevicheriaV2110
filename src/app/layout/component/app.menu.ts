@@ -1,203 +1,256 @@
-import { Component } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
-import { MenuItem, MenuItemCommandEvent } from 'primeng/api';
-import { AppMenuitem } from './app.menuitem';
+import { Router, RouterModule } from '@angular/router';
 import { MenuService } from '../../pages/service/menu.service';
-import { Router } from '@angular/router';
 
-// Extend MenuItem interface to include our custom properties
-interface CustomMenuItem extends MenuItem {
-    redirectOnly?: boolean;
-    command?: (event: MenuItemCommandEvent) => void;
+interface SidebarItem {
+    label: string;
+    icon: string;
+    route: string;
+    external: boolean;
+    key: string;
 }
+
+interface SidebarSection {
+    id: string;
+    label: string;
+    items: SidebarItem[];
+}
+
+/** Versión del caché del menú: súbela cuando cambien los menús/permisos para forzar recarga. */
+const MENU_CACHE_VERSION = '3';
+
+/**
+ * Organización del sidebar por áreas de trabajo. Cada módulo (identificado por su ruta)
+ * pertenece a una sección y se ordena con la posición indicada.
+ */
+const SECTION_DEFS: Array<{ id: string; label: string; routes: string[] }> = [
+    { id: 'atencion', label: 'Atención', routes: ['uikit/mesas', 'carta-menu'] },
+    { id: 'caja', label: 'Caja y Ventas', routes: ['uikit/apertura', 'caja', 'uikit/reportes'] },
+    { id: 'gestion', label: 'Gestión', routes: ['inventario', 'asistencia', 'carta-qr'] },
+    { id: 'sistema', label: 'Sistema', routes: ['uikit/configuration', 'uikit/configuracion', 'configuracion'] }
+];
+
+const FALLBACK_ICONS: Record<string, string> = {
+    'carta-menu': 'fa-solid fa-book-open',
+    'carta-qr': 'pi pi-qrcode',
+    inventario: 'pi pi-box'
+};
 
 @Component({
     selector: 'app-menu',
     standalone: true,
-    imports: [CommonModule, AppMenuitem, RouterModule],
+    imports: [CommonModule, RouterModule],
     template: `
         <ul class="layout-menu">
-            <ng-container *ngFor="let module of model; let i = index">
-                <div class="layout-menuitem-root-text">{{ module.label }}</div>
-                <ng-container *ngFor="let item of module.items; let j = index">
-                    <!-- <pre>{{ item | json }}</pre> -->
-                    <!-- Show redirectOnly items as direct links -->
-                    <li *ngIf="item['redirectOnly']" class="layout-menuitem">
-                        <a (click)="handleRedirect(item, $event)" class="redirect-link layout-menuitem-link" tabindex="0">
-                            <i [ngClass]="item.icon" class="layout-menuitem-icon"></i>
-                            <span class="layout-menuitem-text">{{ item.label }}</span>
-                            <i class="pi pi-fw pi-arrow-right redirect-indicator"></i>
-                        </a>
-                    </li>
-
-                    <!-- Show non-redirectOnly items with their children -->
-                    <li app-menuitem *ngIf="!item['redirectOnly']" [item]="item" [index]="j" [root]="true"></li>
-                </ng-container>
+            <ng-container *ngFor="let section of sections">
+                <li class="menu-section-title">
+                    <span>{{ section.label }}</span>
+                </li>
+                <li *ngFor="let item of section.items" class="layout-menuitem menu-entry">
+                    <a *ngIf="item.external" [href]="item.route" target="_blank" rel="noopener" class="layout-menuitem-link menu-entry__link" tabindex="0">
+                        <i [ngClass]="item.icon" class="layout-menuitem-icon"></i>
+                        <span class="layout-menuitem-text">{{ item.label }}</span>
+                        <i class="pi pi-external-link menu-entry__ext"></i>
+                    </a>
+                    <a *ngIf="!item.external" [routerLink]="item.route" routerLinkActive="active-route menu-entry__link--active" class="layout-menuitem-link menu-entry__link" tabindex="0">
+                        <i [ngClass]="item.icon" class="layout-menuitem-icon"></i>
+                        <span class="layout-menuitem-text">{{ item.label }}</span>
+                    </a>
+                </li>
             </ng-container>
         </ul>
     `,
-    styles: [`
-        :host {
-            display: block;
-        }
+    styles: [
+        `
+            :host {
+                display: block;
+            }
 
-        .layout-menuitem {
-            margin-bottom: 2px;
-        }
-    `]
+            .menu-section-title {
+                list-style: none;
+                margin: 18px 0 6px;
+                padding: 0 14px;
+                font-size: 10.5px;
+                font-weight: 800;
+                letter-spacing: 0.12em;
+                text-transform: uppercase;
+                color: #94a3b8;
+                display: flex;
+                align-items: center;
+                gap: 8px;
+            }
+
+            .menu-section-title:first-child {
+                margin-top: 4px;
+            }
+
+            .menu-section-title::after {
+                content: '';
+                flex: 1;
+                height: 1px;
+                background: rgba(148, 163, 184, 0.28);
+            }
+
+            .menu-entry {
+                list-style: none;
+                margin-bottom: 2px;
+            }
+
+            .menu-entry__link {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                cursor: pointer;
+                border-radius: 12px;
+            }
+
+            .menu-entry__link--active {
+                font-weight: 800;
+            }
+
+            .menu-entry__ext {
+                margin-left: auto;
+                font-size: 11px;
+                opacity: 0.55;
+            }
+        `
+    ]
 })
-export class AppMenu {
-    model: CustomMenuItem[] = [];
+export class AppMenu implements OnInit {
+    sections: SidebarSection[] = [];
 
     constructor(
         private menuService: MenuService,
         private router: Router
-    ) { }
+    ) {}
 
     async ngOnInit() {
-        // Try to get menu data from localStorage first
-        const storedMenuData = localStorage.getItem('userMenuData');
-        const idperfil = JSON.parse(localStorage.getItem('currentUser') || '{}').idperfil || 0;
-
+        const idperfil = this.getIdPerfil();
         let menuData: any[] = [];
 
-        if (storedMenuData) {
-            // Use cached menu data
+        const cachedVersion = localStorage.getItem('userMenuDataVersion');
+        const storedMenuData = localStorage.getItem('userMenuData');
+
+        if (storedMenuData && cachedVersion === MENU_CACHE_VERSION) {
             try {
                 menuData = JSON.parse(storedMenuData);
-                const hasInventario = Array.isArray(menuData) && menuData.some((m: any) => String(m?.menu?.ruta || '').toLowerCase().includes('inventario'));
-                if (!hasInventario && idperfil) {
-                    menuData = await this.fetchMenuData(idperfil);
-                }
-            } catch (error) {
-                console.error('Error parsing stored menu data:', error);
-                // Fallback to fetching from service
-                menuData = await this.fetchMenuData(idperfil);
+            } catch {
+                menuData = [];
             }
-        } else {
-            // Fetch menu data from service if not in localStorage
+        }
+        if (!Array.isArray(menuData) || menuData.length === 0) {
             menuData = await this.fetchMenuData(idperfil);
         }
 
-        // Process menu data into tree structure
-        const menuItems = this.buildMenuTree(menuData);
+        this.sections = this.buildSections(menuData, idperfil);
+    }
 
-        // Asegurar que la opción "Inventario" esté visible para los perfiles con acceso a Configuración / Admin
-        const yaTieneInventario = menuItems.some((it) =>
-            String(it.routerLink?.[0] || '').toLowerCase().replace(/^\//, '') === 'inventario'
-        );
-        const tienePermisoConfig =
-            idperfil === 1 ||
-            menuItems.some((it) => {
-                const r = String(it.routerLink?.[0] || '').toLowerCase().replace(/^\//, '');
-                return r === 'configuracion' || r === 'reportes';
-            });
-
-        if (!yaTieneInventario && tienePermisoConfig) {
-            menuItems.push({
-                label: 'Inventario',
-                icon: 'pi pi-box',
-                routerLink: ['inventario'],
-                items: []
-            });
+    private getIdPerfil(): number {
+        try {
+            return Number(JSON.parse(localStorage.getItem('currentUser') || '{}').idperfil) || 0;
+        } catch {
+            return 0;
         }
-
-        console.log('Processed menu items:', menuItems);
-
-        this.model = [
-            {
-                label: 'Modulos',
-                items: menuItems
-            }
-        ];
     }
 
     private async fetchMenuData(idperfil: number): Promise<any[]> {
         const { data, error } = await this.menuService.getMenuByPerfil(idperfil);
-
         if (error) {
             console.error('Error cargando menús:', error);
             return [];
         }
-
-        // Handle case when data is null or undefined
         const menuData = data || [];
-        console.log('Menu data from service:', menuData);
-
-        // Store in localStorage for future use
         localStorage.setItem('userMenuData', JSON.stringify(menuData));
-
+        localStorage.setItem('userMenuDataVersion', MENU_CACHE_VERSION);
         return menuData;
     }
 
-    handleRedirect(item: CustomMenuItem, event: Event) {
-        event.preventDefault();
-        console.log('Redirecting to:', item.routerLink);
-
-        if (item.routerLink && item.routerLink.length > 0) {
-            const route = item.routerLink[0];
-
-            // Handle external URLs
-            if (route.startsWith('http')) {
-                window.location.href = route;
-                return;
-            }
-
-            // Handle internal Angular routes
-            // Remove leading slash if present and ensure proper navigation
-            const cleanRoute = route.startsWith('/') ? route.substring(1) : route;
-
-            // Navigate relative to current route or use absolute path
-            if (cleanRoute.includes('/')) {
-                // If it's a full path like '/empresa', navigate absolutely
-                this.router.navigateByUrl(cleanRoute);
-            } else {
-                // If it's just 'empresa', navigate relatively
-                this.router.navigate([cleanRoute]);
-            }
-        }
+    private normalizarRuta(ruta: string): string {
+        return String(ruta || '')
+            .trim()
+            .replace(/^\/+/, '')
+            .toLowerCase();
     }
 
-    buildMenuTree(menus: any[]): CustomMenuItem[] {
-        // Handle empty or undefined menus
-        if (!menus || menus.length === 0) {
-            return [];
+    private buildSections(menuData: any[], idperfil: number): SidebarSection[] {
+        const items: SidebarItem[] = [];
+        const seen = new Set<string>();
+
+        for (const m of menuData || []) {
+            const menu = m?.menu;
+            if (!menu || menu.activo === false) continue;
+            const rawRoute = String(menu.ruta || '').trim();
+            if (!rawRoute || rawRoute === '#') continue;
+
+            const external = /^https?:\/\//i.test(rawRoute);
+            const key = external ? rawRoute.toLowerCase() : this.normalizarRuta(rawRoute);
+            if (seen.has(key)) continue;
+            seen.add(key);
+
+            items.push({
+                label: menu.nombre,
+                icon: menu.icono || FALLBACK_ICONS[key] || 'pi pi-circle',
+                route: external ? rawRoute : '/' + rawRoute.replace(/^\/+/, ''),
+                external,
+                key
+            });
         }
 
-        const map: any = {};
-        const roots: CustomMenuItem[] = [];
-
-        menus.forEach(m => {
-            const item: CustomMenuItem = {
-                label: m.menu.nombre,
-                icon: m.menu.icono,
-                routerLink: [m.menu.ruta],
-                items: [],
-                // Add a flag to indicate if this item should redirect directly
-                // An item should redirect directly if it's a submenu with a valid route
-                redirectOnly: m.menu.es_submenu && m.menu.ruta && m.menu.ruta !== '#' && m.menu.ruta !== ''
-            };
-            console.log(`Processing menu item: ${m.menu.nombre}, redirectOnly: ${item.redirectOnly}`);
-            map[m.menu.idmenu] = item;
-        });
-
-        menus.forEach(m => {
-            const item = map[m.menu.idmenu];
-
-            if (m.menu.idmenu_padre) {
-                // Asignar como hijo
-                const parent = map[m.menu.idmenu_padre];
-                if (parent) {
-                    // Add all items to their parent, both redirectOnly and regular items
-                    parent.items.push(item);
+        // El Administrador siempre ve Carta, Carta QR e Inventario aunque falte el permiso en BD
+        if (idperfil === 1) {
+            const forced: Array<{ key: string; label: string }> = [
+                { key: 'carta-menu', label: 'Carta' },
+                { key: 'carta-qr', label: 'Carta QR y Buzón' },
+                { key: 'inventario', label: 'Inventario' }
+            ];
+            for (const f of forced) {
+                if (!seen.has(f.key)) {
+                    seen.add(f.key);
+                    items.push({
+                        label: f.label,
+                        icon: FALLBACK_ICONS[f.key],
+                        route: '/' + f.key,
+                        external: false,
+                        key: f.key
+                    });
                 }
-            } else {
-                // Es menú raíz
-                roots.push(item);
             }
-        });
+        }
 
-        return roots;
+        const used = new Set<string>();
+        const sections: SidebarSection[] = [];
+
+        for (const def of SECTION_DEFS) {
+            const sectionItems: SidebarItem[] = [];
+            for (const routeKey of def.routes) {
+                const found = items.find((it) => it.key === routeKey && !used.has(it.key));
+                if (found) {
+                    sectionItems.push(found);
+                    used.add(found.key);
+                }
+            }
+            if (sectionItems.length > 0) {
+                sections.push({ id: def.id, label: def.label, items: sectionItems });
+            }
+        }
+
+        // Cualquier módulo nuevo creado desde "Estructura del Menú" cae en "Otros"
+        const rest = items.filter((it) => !used.has(it.key));
+        if (rest.length > 0) {
+            // Enlaces externos (ej. Sistema Gastos) pertenecen a Gestión
+            const gestion = sections.find((s) => s.id === 'gestion');
+            const externos = rest.filter((it) => it.external);
+            const otros = rest.filter((it) => !it.external);
+            if (externos.length > 0) {
+                if (gestion) gestion.items.push(...externos);
+                else sections.push({ id: 'gestion', label: 'Gestión', items: externos });
+            }
+            if (otros.length > 0) {
+                sections.push({ id: 'otros', label: 'Otros', items: otros });
+            }
+        }
+
+        return sections;
     }
 }
