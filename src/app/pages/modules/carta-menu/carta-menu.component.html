@@ -1,0 +1,129 @@
+<div class="cm-page">
+    <header class="cm-head">
+        <div class="cm-head__icon"><i class="fa-solid fa-book-open"></i></div>
+        <div class="cm-head__text">
+            <h1>Carta</h1>
+            <p>{{ esAdmin ? 'Administra platos, precios, categorías, toppings y la carta digital QR.' : 'Consulta los platos y precios vigentes de la carta.' }}</p>
+        </div>
+        <button type="button" class="cm-btn cm-btn--ghost" (click)="abrirCartaPublica()">
+            <i class="pi pi-external-link"></i> Ver carta del cliente
+        </button>
+    </header>
+
+    <nav class="cm-tabs" role="tablist">
+        <button type="button" role="tab" [class.active]="tab === 'consulta'" (click)="cambiarTab('consulta')">
+            <i class="fa-solid fa-utensils"></i> Carta del día
+        </button>
+        <ng-container *ngIf="esAdmin">
+            <button type="button" role="tab" [class.active]="tab === 'platos'" (click)="cambiarTab('platos')">
+                <i class="fa-solid fa-bowl-food"></i> Platos y Categorías
+            </button>
+            <button type="button" role="tab" [class.active]="tab === 'toppings'" (click)="cambiarTab('toppings')">
+                <i class="fa-solid fa-flask"></i> Toppings
+            </button>
+            <button type="button" role="tab" [class.active]="tab === 'digital'" (click)="cambiarTab('digital')">
+                <i class="pi pi-qrcode"></i> Carta Digital QR
+            </button>
+        </ng-container>
+    </nav>
+
+    <!-- ═══ CONSULTA: carta de solo lectura para mozo / cajero / admin ═══ -->
+    <section *ngIf="tab === 'consulta'" class="cm-card">
+        <div class="cm-search">
+            <i class="pi pi-search"></i>
+            <input type="text" [(ngModel)]="busqueda" placeholder="Buscar plato, categoría o N° de carta..." autocomplete="off" />
+            <button *ngIf="busqueda" type="button" (click)="busqueda = ''" aria-label="Limpiar"><i class="pi pi-times"></i></button>
+        </div>
+
+        <div class="cm-chips">
+            <button type="button" [class.active]="!busqueda && categoriaActiva === 'todos'" (click)="categoriaActiva = 'todos'; busqueda = ''">
+                Todos <span>{{ platos.length }}</span>
+            </button>
+            <button *ngFor="let c of categorias" type="button"
+                [class.active]="!busqueda && categoriaActiva === c.idcategoria"
+                (click)="categoriaActiva = c.idcategoria; busqueda = ''">
+                {{ c.nombre }} <span>{{ contarCategoria(c.idcategoria) }}</span>
+            </button>
+        </div>
+
+        <div *ngIf="cargando" class="cm-empty"><i class="pi pi-spin pi-spinner"></i> Cargando carta...</div>
+
+        <div *ngIf="!cargando && platosFiltrados.length === 0" class="cm-empty">
+            <i class="pi pi-search"></i> No hay platos que coincidan.
+        </div>
+
+        <div class="cm-grid" *ngIf="!cargando && platosFiltrados.length > 0">
+            <article *ngFor="let p of platosFiltrados" class="cm-dish" [class.cm-dish--off]="!p.disponible_hoy">
+                <div class="cm-dish__media">
+                    <img *ngIf="p.imagen; else sinFoto" [src]="p.imagen" [alt]="p.nombre" loading="lazy" />
+                    <ng-template #sinFoto><i class="fa-solid fa-bowl-food"></i></ng-template>
+                    <span *ngIf="p.numero_carta" class="cm-dish__num">#{{ p.numero_carta }}</span>
+                </div>
+                <div class="cm-dish__body">
+                    <strong>{{ p.nombre }}</strong>
+                    <small>{{ p.categoriaNombre }}</small>
+                    <div class="cm-dish__foot">
+                        <span class="cm-price">S/ {{ p.preciounitario | number: '1.2-2' }}</span>
+                        <span *ngIf="!p.disponible_hoy" class="cm-tag cm-tag--off">Agotado hoy</span>
+                        <button type="button" class="cm-expand-btn" (click)="expandirPlato(p)" title="Expandir plato">
+                            <i class="pi pi-expand"></i> Expandir
+                        </button>
+                    </div>
+                </div>
+            </article>
+        </div>
+    </section>
+
+    <!-- ═══ MODAL EXPANDIDO DE PLATO ═══ -->
+    <div *ngIf="platoExpandido" class="cm-modal-backdrop" (click)="cerrarExpandido()" role="dialog" aria-modal="true">
+        <div class="cm-modal" (click)="$event.stopPropagation()">
+            <div class="cm-modal__head">
+                <div>
+                    <small>{{ platoExpandido.categoriaNombre }}</small>
+                    <h3>{{ platoExpandido.nombre }}</h3>
+                </div>
+                <button type="button" class="cm-modal__close" (click)="cerrarExpandido()" aria-label="Cerrar">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+            <div class="cm-modal__media">
+                <img *ngIf="platoExpandido.imagen; else sinFotoModal" [src]="platoExpandido.imagen" [alt]="platoExpandido.nombre" />
+                <ng-template #sinFotoModal><i class="fa-solid fa-bowl-food"></i></ng-template>
+            </div>
+            <div class="cm-modal__foot">
+                <strong class="cm-modal__price">S/ {{ platoExpandido.preciounitario | number: '1.2-2' }}</strong>
+                <span *ngIf="platoExpandido.descripcion_carta" class="cm-modal__desc">{{ platoExpandido.descripcion_carta }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ ADMIN: Platos y Categorías ═══ -->
+    <section *ngIf="tab === 'platos' && esAdmin" class="cm-embed">
+        <app-productos></app-productos>
+    </section>
+
+    <!-- ═══ ADMIN: Toppings ═══ -->
+    <section *ngIf="tab === 'toppings' && esAdmin" class="cm-embed">
+        <app-toppings></app-toppings>
+    </section>
+
+    <!-- ═══ ADMIN: Carta Digital QR ═══ -->
+    <section *ngIf="tab === 'digital' && esAdmin" class="cm-card cm-digital">
+        <a class="cm-link-card" routerLink="/carta-qr">
+            <span class="cm-link-card__icon"><i class="pi pi-qrcode"></i></span>
+            <div>
+                <strong>QR por mesa, WiFi, reseñas y buzón</strong>
+                <small>Genera e imprime los QR de cada mesa, configura WiFi, Google Reseñas y lee las sugerencias.</small>
+            </div>
+            <i class="pi pi-arrow-right"></i>
+        </a>
+        <button type="button" class="cm-link-card cm-link-card--btn" (click)="abrirCartaPublica()">
+            <span class="cm-link-card__icon cm-link-card__icon--soft"><i class="fa-solid fa-mobile-screen"></i></span>
+            <div>
+                <strong>Ver la carta como la ve el cliente</strong>
+                <small>Abre la carta digital pública en una nueva pestaña.</small>
+            </div>
+            <i class="pi pi-external-link"></i>
+        </button>
+    </section>
+</div>

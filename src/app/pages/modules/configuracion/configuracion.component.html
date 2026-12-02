@@ -10,296 +10,54 @@
                 <div class="header-text">
                     <div class="header-title-row">
                         <h1>Configuración del Sistema</h1>
-                        <span class="role-badge" *ngIf="idperfil === 1">
-                            <i class="pi pi-shield"></i> Superadministrador
+                        <span class="role-badge" *ngIf="nombrePerfil">
+                            <i class="pi pi-shield"></i> {{ nombrePerfil }}
                         </span>
                     </div>
                     <p class="header-desc">
-                        Gestione los parámetros operativos del restaurante, módulos administrativos, nóminas contables y reportes.
+                        Ajustes del local, equipo y accesos, caja y finanzas, y reportes. Lo que ves depende de tu perfil.
                     </p>
                 </div>
             </div>
+            <a class="header-carta-link" routerLink="/carta-menu" *ngIf="idperfil === 1">
+                <i class="fa-solid fa-book-open"></i>
+                <span>Platos, categorías y Carta están en el menú <b>Carta</b></span>
+                <i class="pi pi-arrow-right"></i>
+            </a>
         </header>
 
-        <!-- GRID DE TARJETAS (Restaurante, Administración, Contabilidad, Reportes) -->
+        <!-- GRID DE TARJETAS POR ÁREA (se filtra según el perfil) -->
         <div class="cards-grid">
-
-            <!-- 1. RESTAURANTE CARD -->
-            <section class="config-card card-restaurante" aria-label="Restaurante">
+            <section *ngFor="let seccion of seccionesVisibles" class="config-card" [ngClass]="seccion.clase" [attr.aria-label]="seccion.titulo">
                 <div class="card-header">
-                    <div class="card-header-icon icon-restaurante">
-                        <i class="fa-solid fa-utensils"></i>
+                    <div class="card-header-icon" [ngClass]="seccion.iconoClase">
+                        <i [ngClass]="seccion.icono"></i>
                     </div>
                     <div class="card-header-text">
-                        <h2>Restaurante</h2>
-                        <span class="card-header-sub">Operativa gastronómica y atención</span>
+                        <h2>{{ seccion.titulo }}</h2>
+                        <span class="card-header-sub">{{ seccion.sub }}</span>
                     </div>
-                    <span class="module-counter">7 módulos</span>
+                    <span class="module-counter">{{ seccion.modulos.length }} {{ seccion.modulos.length === 1 ? 'módulo' : 'módulos' }}</span>
                 </div>
 
                 <ul class="module-list">
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'ajustes-impresion'; selector = true">
-                            <div class="module-icon icon-blue">
-                                <i class="fa-solid fa-print"></i>
+                    <li *ngFor="let mod of seccion.modulos">
+                        <div class="module-item" tabindex="0" (click)="abrirModulo(mod)" (keydown.enter)="abrirModulo(mod)">
+                            <div class="module-icon" [ngClass]="mod.color">
+                                <i [ngClass]="mod.icono"></i>
                             </div>
                             <div class="module-text">
-                                <span class="module-title">Ajustes de Impresoras</span>
-                                <span class="module-desc">Configuración 1-clic: Cocina (Bluetooth) y Caja (USB)</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'toppings'; selector = true">
-                            <div class="module-icon icon-teal">
-                                <i class="fa-solid fa-flask"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Topping Platos</span>
-                                <span class="module-desc">Creación y personalización de toppings por plato</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'productos'; selector = true">
-                            <div class="module-icon icon-amber">
-                                <i class="fa-solid fa-bowl-food"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Productos y Menú</span>
-                                <span class="module-desc">Catálogo, precios y categorías de platos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'personal'; selector = true">
-                            <div class="module-icon icon-blue">
-                                <i class="fa-solid fa-users"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Personal y Colaboradores</span>
-                                <span class="module-desc">Gestión de empleados, mozos y turnos de trabajo</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'clientes'; selector = true">
-                            <div class="module-icon icon-green">
-                                <i class="fa-solid fa-address-book"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Directorio de Clientes</span>
-                                <span class="module-desc">Historial de clientes, teléfonos y delivery</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'vouchers'; selector = true">
-                            <div class="module-icon icon-purple">
-                                <i class="fa-solid fa-ticket"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Vouchers y Promociones</span>
-                                <span class="module-desc">Gestión de vales de delivery y descuentos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'compras'; selector = true">
-                            <div class="module-icon icon-rose">
-                                <i class="fa-solid fa-cart-shopping"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Lista de Compras</span>
-                                <span class="module-desc">Gestor de suministros e insumos del restaurante</span>
+                                <span class="module-title">{{ mod.titulo }}</span>
+                                <span class="module-desc">{{ mod.desc }}</span>
                             </div>
                             <i class="pi pi-chevron-right module-arrow"></i>
                         </div>
                     </li>
                 </ul>
             </section>
-
-            <!-- 2. ADMINISTRACIÓN CARD -->
-            <section class="config-card card-admin" aria-label="Administración" *ngIf="idperfil === 1">
-                <div class="card-header">
-                    <div class="card-header-icon icon-admin">
-                        <i class="fa-solid fa-shield-halved"></i>
-                    </div>
-                    <div class="card-header-text">
-                        <h2>Administración</h2>
-                        <span class="card-header-sub">Seguridad, accesos y cajas</span>
-                    </div>
-                    <span class="module-counter">4 módulos</span>
-                </div>
-
-                <ul class="module-list">
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'usuarios'; selector = true">
-                            <div class="module-icon icon-navy">
-                                <i class="fa-solid fa-user-gear"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Usuarios del Sistema</span>
-                                <span class="module-desc">Gestión de credenciales, roles y accesos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'menulista'; selector = true">
-                            <div class="module-icon icon-indigo">
-                                <i class="fa-solid fa-list-check"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Estructura del Menú</span>
-                                <span class="module-desc">Configuración de vistas y rutas del sistema</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'menuperfil'; selector = true">
-                            <div class="module-icon icon-violet">
-                                <i class="fa-solid fa-lock"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Permisos por Perfil</span>
-                                <span class="module-desc">Restricciones y accesos según el rol de usuario</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'aperturas'; selector = true">
-                            <div class="module-icon icon-amber">
-                                <i class="fa-solid fa-cash-register"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Aperturas de Caja</span>
-                                <span class="module-desc">Historial de aperturas, turnos y arqueos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                </ul>
-            </section>
-
-            <!-- 3. CONTABILIDAD CARD -->
-            <section class="config-card card-contabilidad" aria-label="Contabilidad" *ngIf="idperfil === 1">
-                <div class="card-header">
-                    <div class="card-header-icon icon-contabilidad">
-                        <i class="fa-solid fa-file-invoice-dollar"></i>
-                    </div>
-                    <div class="card-header-text">
-                        <h2>Contabilidad</h2>
-                        <span class="card-header-sub">Finanzas, nómina y gestión de pagos</span>
-                    </div>
-                    <span class="module-counter">3 módulos</span>
-                </div>
-
-                <ul class="module-list">
-                    <li>
-                        <div class="module-item" tabindex="0" routerLink="/caja">
-                            <div class="module-icon icon-amber">
-                                <i class="fa-solid fa-cash-register"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Caja</span>
-                                <span class="module-desc">Control semanal de caja, arqueos, ingresos y reportes</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" routerLink="/uikit/apertura">
-                            <div class="module-icon icon-teal">
-                                <i class="fa-solid fa-lock-open"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Apertura Caja</span>
-                                <span class="module-desc">Apertura y cierre de turnos diarios del cajero</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" routerLink="/planilla">
-                            <div class="module-icon icon-emerald">
-                                <i class="fa-solid fa-money-check-dollar"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Gestión de Planilla</span>
-                                <span class="module-desc">Revise, ajuste y apruebe nóminas, sueldos y adelantos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                </ul>
-            </section>
-
-            <!-- 4. REPORTES CARD -->
-            <section class="config-card card-reportes" aria-label="Reportes">
-                <div class="card-header">
-                    <div class="card-header-icon icon-reportes">
-                        <i class="fa-solid fa-chart-pie"></i>
-                    </div>
-                    <div class="card-header-text">
-                        <h2>Reportes</h2>
-                        <span class="card-header-sub">Estadísticas de ventas, comprobantes y platos</span>
-                    </div>
-                    <span class="module-counter">3 módulos</span>
-                </div>
-
-                <ul class="module-list">
-                    <li>
-                        <div class="module-item" tabindex="0" routerLink="/uikit/reportes">
-                            <div class="module-icon icon-blue">
-                                <i class="fa-solid fa-chart-line"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Reporte de Ventas</span>
-                                <span class="module-desc">Consolidado diario y mensual de ventas, métodos de pago y gastos</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" (click)="seleccciontext = 'reporte-platos'; selector = true">
-                            <div class="module-icon icon-amber">
-                                <i class="fa-solid fa-ranking-star"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Reporte de Platos Vendidos</span>
-                                <span class="module-desc">Ranking de platos, gaseosas y bebidas con mayor salida</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                    <li>
-                        <div class="module-item" tabindex="0" routerLink="/uikit/reportes" [queryParams]="{ tab: 'sunat' }">
-                            <div class="module-icon icon-emerald">
-                                <i class="fa-solid fa-file-invoice-dollar"></i>
-                            </div>
-                            <div class="module-text">
-                                <span class="module-title">Comprobantes y Resúmenes SUNAT</span>
-                                <span class="module-desc">Boletas, facturas, notas de crédito, anulaciones y resúmenes diarios</span>
-                            </div>
-                            <i class="pi pi-chevron-right module-arrow"></i>
-                        </div>
-                    </li>
-                </ul>
-            </section>
-
         </div>
     </div>
-    <app-toppings *ngIf="seleccciontext == 'toppings'" (backToMain)="selector = false; seleccciontext = ''"></app-toppings>
-    <app-productos *ngIf="seleccciontext == 'productos'" (backToMain)="selector = false; seleccciontext = ''"></app-productos>
+
     <app-personal *ngIf="seleccciontext == 'personal'" (backToMain)="selector = false; seleccciontext = ''"></app-personal>
     <app-clientes *ngIf="seleccciontext == 'clientes'" (backToMain)="selector = false; seleccciontext = ''"></app-clientes>
     <app-vouchers *ngIf="seleccciontext == 'vouchers'" (backToMain)="selector = false; seleccciontext = ''"></app-vouchers>

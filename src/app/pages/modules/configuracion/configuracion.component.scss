@@ -101,9 +101,33 @@ $slate-50:          #f8fafc;
 }
 
 // ── CARDS GRID (4 TARJETAS EN UNA SOLA FILA) ──────────────────────
+.header-carta-link {
+    margin-top: 1rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.9rem;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #e2e8f0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.15s ease;
+
+    b {
+        color: #ffffff;
+    }
+
+    &:hover {
+        background: rgba(255, 255, 255, 0.18);
+    }
+}
+
 .cards-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
     gap: 1.15rem;
     align-items: start;
 }

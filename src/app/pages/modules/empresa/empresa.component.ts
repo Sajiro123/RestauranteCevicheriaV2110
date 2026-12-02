@@ -1,7 +1,9 @@
 import { Component, OnInit } from '@angular/core';
-import { ImportsModule } from '../../imports';
 import { FormsModule } from '@angular/forms';
-import { EmpresaService, Empresa } from '../../service/empresa.service';
+import { ConfigCartaCliente } from '../../../model/CartaCliente';
+import { ImportsModule } from '../../imports';
+import { CartaClienteService } from '../../service/carta-cliente.service';
+import { Empresa, EmpresaService } from '../../service/empresa.service';
 
 @Component({
     selector: 'app-empresa',
@@ -12,10 +14,21 @@ import { EmpresaService, Empresa } from '../../service/empresa.service';
 })
 export class EmpresaComponent implements OnInit {
     form: Empresa = this.resetForm();
+    cartaConfig: ConfigCartaCliente | null = null;
+    logoCarta: string = '';
+
     loading: boolean = false;
     saving: boolean = false;
+    procesandoLogo: boolean = false;
+    procesandoLogoCarta: boolean = false;
+    mensaje: string = '';
+    mensajeTipo: 'ok' | 'err' = 'ok';
+    private mensajeTimer: any = null;
 
-    constructor(private empresaService: EmpresaService) { }
+    constructor(
+        private empresaService: EmpresaService,
+        private cartaService: CartaClienteService
+    ) {}
 
     ngOnInit(): void {
         this.loadData();
@@ -24,42 +37,33 @@ export class EmpresaComponent implements OnInit {
     async loadData() {
         this.loading = true;
         try {
-            const response = await this.empresaService.getAll();
-            if (response.data && response.data.length > 0) {
-                this.form = response.data[0]; // Load first/only record
+            const [empRes, cartaRes] = await Promise.all([
+                this.empresaService.getAll(),
+                this.cartaService.obtenerConfigCarta()
+            ]);
+
+            if (empRes.data && empRes.data.length > 0) {
+                this.form = { ...empRes.data[0] };
             } else {
-                // Check if there's a saved logo in localStorage (key: 'logo')
-                const savedLogo = localStorage.getItem('logo');
-                if (savedLogo) {
-                    this.form.imagen = savedLogo;
-                } else {
-                    // Set default image if no record exists
-                    this.form.imagen = '';
-                }
+                this.form = this.resetForm();
             }
+
+            this.cartaConfig = cartaRes.config;
+            const localLogoCarta = localStorage.getItem('logo_carta') || '';
+            this.logoCarta = this.form.fondo_carta || cartaRes.config?.portada_url || localLogoCarta || '';
         } catch (error) {
             console.error('Error loading empresa:', error);
-            // Check if there's a saved logo in localStorage (key: 'logo')
-            const savedLogo = localStorage.getItem('logo');
-            if (savedLogo) {
-                this.form.imagen = savedLogo;
-            } else {
-                // Set default image on error
-                this.form.imagen = '';
-            }
+            this.form = this.resetForm();
+            this.logoCarta = localStorage.getItem('logo_carta') || '';
         } finally {
             this.loading = false;
         }
     }
 
     resetForm(): Empresa {
-        // Check if there's a saved logo in localStorage (key: 'logo')
-        const savedLogo = localStorage.getItem('logo');
-        const imagenPath = savedLogo || '';
-
         return {
             nombre_empresa: '',
-            imagen: imagenPath,
+            imagen: localStorage.getItem('logo') || '',
             ruc: '',
             direccion: '',
             celular: '',
@@ -68,83 +72,182 @@ export class EmpresaComponent implements OnInit {
         };
     }
 
-    onFileSelected(event: any) {
-        const file = event.target.files[0];
-        if (file) {
-            // Validate file type
-            const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
-            if (!validTypes.includes(file.type)) {
-                alert('Por favor seleccione un archivo de imagen válido (JPG, PNG, GIF, WEBP)');
-                return;
-            }
+    onFileSelected(event: Event, tipo: 'empresa' | 'carta' = 'empresa') {
+        const input = event.target as HTMLInputElement;
+        const file = input?.files?.[0];
+        if (!file) return;
 
-            // Validate file size (5MB max)
-            const maxSize = 5 * 1024 * 1024;
-            if (file.size > maxSize) {
-                alert('El archivo es demasiado grande. El tamaño máximo permitido es 5MB');
-                return;
-            }
+        const validTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+        if (!validTypes.includes(file.type)) {
+            this.mostrarMensaje('Selecciona una imagen válida (JPG, PNG, GIF o WEBP).', 'err');
+            input.value = '';
+            return;
+        }
 
-            // Read file and convert to base64
-            const reader = new FileReader();
-            reader.onload = (e: any) => {
-                const imageData = e.target.result;
+        if (file.size > 5 * 1024 * 1024) {
+            this.mostrarMensaje('La imagen supera los 5 MB permitidos.', 'err');
+            input.value = '';
+            return;
+        }
 
-                // Remove old logo from localStorage if exists
-                const oldLogo = localStorage.getItem('empresa_logo');
-                if (oldLogo) {
-                    localStorage.removeItem('empresa_logo');
-                }
-
-                // Save new logo with key 'logo' to simulate assets/img/logo.png
-                localStorage.setItem('logo', imageData);
-                this.form.imagen = imageData;
-
-                alert('Imagen guardada como logo.png en assets/img/');
-            };
-            reader.readAsDataURL(file);
+        if (tipo === 'carta') {
+            this.cargarLogoCarta(file, input);
+        } else {
+            this.cargarLogoEmpresa(file, input);
         }
     }
 
+    private cargarLogoEmpresa(file: File, input: HTMLInputElement): void {
+        this.procesandoLogo = true;
+        const reader = new FileReader();
+        reader.onerror = () => {
+            this.procesandoLogo = false;
+            this.mostrarMensaje('No se pudo leer la imagen.', 'err');
+        };
+        reader.onload = async (e: any) => {
+            try {
+                const optimizada = await this.optimizarLogo(String(e.target.result), 512);
+                localStorage.removeItem('empresa_logo');
+                try {
+                    localStorage.setItem('logo', optimizada);
+                } catch {}
+                this.form.imagen = optimizada;
+                this.mostrarMensaje('Logo cargado. Presiona "Guardar cambios" para aplicarlo.', 'ok');
+            } finally {
+                this.procesandoLogo = false;
+                input.value = '';
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    private async cargarLogoCarta(file: File, input: HTMLInputElement): Promise<void> {
+        this.procesandoLogoCarta = true;
+        try {
+            const { url } = await this.cartaService.subirImagenPortada(file);
+            this.logoCarta = url;
+            if (this.cartaConfig) {
+                this.cartaConfig.portada_url = url;
+            }
+            try {
+                localStorage.setItem('logo_carta', url);
+            } catch {}
+            this.mostrarMensaje('Fondo de Carta cargado. Presiona "Guardar cambios" para registrarlo.', 'ok');
+        } catch (err: any) {
+            this.mostrarMensaje(err?.message || 'No se pudo procesar el Fondo de Carta.', 'err');
+        } finally {
+            this.procesandoLogoCarta = false;
+            input.value = '';
+        }
+    }
+
+    /** Redimensiona el logo conservando transparencia, para que cargue rápido en POS y carta QR. */
+    private optimizarLogo(dataUrl: string, maxDim: number = 512): Promise<string> {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    let w = img.naturalWidth || img.width;
+                    let h = img.naturalHeight || img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w >= h) {
+                            h = Math.max(1, Math.round((h * maxDim) / w));
+                            w = maxDim;
+                        } else {
+                            w = Math.max(1, Math.round((w * maxDim) / h));
+                            h = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return resolve(dataUrl);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const webp = canvas.toDataURL('image/webp', 0.92);
+                    const out = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
+                    resolve(out.length < dataUrl.length ? out : dataUrl);
+                } catch {
+                    resolve(dataUrl);
+                }
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+        });
+    }
+
     async save() {
+        if (!this.form.nombre_empresa?.trim()) {
+            this.mostrarMensaje('El nombre de la empresa es obligatorio.', 'err');
+            return;
+        }
         this.saving = true;
         try {
-            if (this.form.id) {
-                // Update existing record
-                await this.empresaService.update(this.form.id, this.form);
-            } else {
-                // Create new record
-                await this.empresaService.create(this.form);
+            this.form.fondo_carta = this.logoCarta || '';
+            const empResult: any = this.form.id
+                ? await this.empresaService.update(this.form.id, this.form)
+                : await this.empresaService.create(this.form);
+
+            if (empResult?.error) throw empResult.error;
+
+            if (this.cartaConfig) {
+                this.cartaConfig.nombre_local = this.form.nombre_empresa.trim();
+                this.cartaConfig.whatsapp_numero = this.form.celular || this.cartaConfig.whatsapp_numero || '';
+                this.cartaConfig.portada_url = this.logoCarta || '';
+                await this.cartaService.guardarConfigCarta(this.cartaConfig);
             }
 
-            if (this.form.nombre_empresa) {
-                localStorage.setItem('nombre_empresa', this.form.nombre_empresa);
-            }
+            localStorage.setItem('nombre_empresa', this.form.nombre_empresa);
             localStorage.setItem('empresa_ruc', this.form.ruc || '');
             localStorage.setItem('empresa_direccion', this.form.direccion || '');
             localStorage.setItem('empresa_celular', this.form.celular || '');
 
-            // Reload to get the updated ID if it was newly created
-            this.loadData();
-            alert('Datos guardados correctamente');
+            await this.loadData();
+            if (empResult?.missingFondoCartaColumn) {
+                this.mostrarMensaje(
+                    'Datos guardados. Para registrar también el fondo en la tabla empresa, ejecuta la migración 20261202000000_add_fondo_carta_to_empresa.sql.',
+                    'ok'
+                );
+            } else {
+                this.mostrarMensaje('Datos de la empresa y fondo de la carta guardados correctamente.', 'ok');
+            }
         } catch (error) {
             console.error('Error saving empresa:', error);
-            alert('Error al guardar los datos');
+            this.mostrarMensaje('No se pudieron guardar los datos. Intenta nuevamente.', 'err');
         } finally {
             this.saving = false;
         }
     }
 
-    clearLogo() {
-        // Clear logo from localStorage (key: 'logo')
+    clearLogo(tipo: 'empresa' | 'carta' = 'empresa') {
+        if (tipo === 'carta') {
+            localStorage.removeItem('logo_carta');
+            this.logoCarta = '';
+            this.form.fondo_carta = '';
+            if (this.cartaConfig) {
+                this.cartaConfig.portada_url = '';
+            }
+            this.mostrarMensaje('Fondo de la carta quitado. Presiona "Guardar cambios" para confirmarlo.', 'ok');
+            return;
+        }
+
         localStorage.removeItem('logo');
-        // Reset to default logo
         this.form.imagen = '';
-        alert('Logo eliminado de assets/img/logo.png');
+        this.mostrarMensaje('Logo quitado. Presiona "Guardar cambios" para confirmarlo.', 'ok');
     }
 
-    // Getter to access localStorage in template
+    private mostrarMensaje(texto: string, tipo: 'ok' | 'err'): void {
+        this.mensaje = texto;
+        this.mensajeTipo = tipo;
+        if (this.mensajeTimer) clearTimeout(this.mensajeTimer);
+        this.mensajeTimer = setTimeout(() => (this.mensaje = ''), 4500);
+    }
+
     get hasCustomLogo(): boolean {
-        return !!localStorage.getItem('logo');
+        return !!localStorage.getItem('logo') || !!this.form.imagen;
+    }
+
+    get hasLogoCarta(): boolean {
+        return !!this.logoCarta;
     }
 }

@@ -22,6 +22,7 @@ export interface SaasAuthData {
     nroColegiatura?: string | null;
     pinSeguridad?: string;
     acciones: string[];
+    sessionToken?: string;
 }
 
 export interface SaasApiResponse<T> {
@@ -233,6 +234,24 @@ export class SaasMasterService {
             console.error('[SaasMasterService] Error al eliminar usuario:', error);
             const msg = error?.error?.message || error?.message || 'Error al eliminar usuario';
             throw new Error(msg);
+        }
+    }
+
+    /**
+     * Valida en SaaS Master que el JWT y el session_token sigan activos (sesión única).
+     * Retorna null si no hubo respuesta de red para no cerrar sesión por microcortes.
+     */
+    async validateSession(token: string): Promise<{ valid: boolean; reason?: string } | null> {
+        if (!token) return null;
+        try {
+            const res = await firstValueFrom(
+                this.http.get<SaasApiResponse<{ valid: boolean; reason?: string }>>(`${this.apiUrl}/auth/validate`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                })
+            );
+            return res?.data ?? null;
+        } catch {
+            return null;
         }
     }
 

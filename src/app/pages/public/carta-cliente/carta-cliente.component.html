@@ -1,0 +1,760 @@
+<div class="carta-page">
+    <!-- Toast flotante -->
+    <div *ngIf="toastMensaje" class="carta-toast" [ngClass]="'carta-toast--' + toastTipo" role="status">
+        <i [class]="toastTipo === 'ok' ? 'pi pi-check-circle' : toastTipo === 'warn' ? 'pi pi-info-circle' : 'pi pi-exclamation-triangle'"></i>
+        <span>{{ toastMensaje }}</span>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- PANTALLA 1: INICIO CON FOTO DEL NEGOCIO, LOGO APARTE, MESA Y 4 BOTONES -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <section *ngIf="vistaActiva === 'inicio'" class="welcome-screen">
+        <!-- Foto de portada del negocio -->
+        <div class="welcome-cover">
+            <img [src]="portadaNegocioUrl" [alt]="config?.nombre_local || 'Imagen del negocio'" class="welcome-cover__img" />
+            <div class="welcome-cover__scrim"></div>
+        </div>
+
+        <div class="welcome-sheet">
+            <!-- Logo del negocio aparte de la foto -->
+            <div class="welcome-logo-ring">
+                <img *ngIf="empresaLogo; else welcomeFallbackLogo" [src]="empresaLogo" [alt]="config?.nombre_local || 'Logo'" />
+                <ng-template #welcomeFallbackLogo>
+                    <i class="fa-solid fa-fish-fins"></i>
+                </ng-template>
+            </div>
+
+            <div class="welcome-identity">
+                <h1 class="welcome-title">{{ config?.nombre_local || 'El Puerto Cevichero de Willy' }}</h1>
+
+                <!-- Número de mesa (solo cuando viene de un QR de mesa, sin ocupar espacio con "Bienvenido") -->
+                <div *ngIf="mesaActual" class="welcome-mesa-badge" [class.welcome-mesa-badge--valid]="mesaValida">
+                    <span class="welcome-mesa-badge__icon"><i class="pi pi-map-marker"></i></span>
+                    <div class="welcome-mesa-badge__text">
+                        <strong>MESA {{ mesaActual.numero }}</strong>
+                        <small>Piso {{ mesaActual.piso }}</small>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Estado del pedido en vivo si ya envió uno -->
+            <div *ngIf="solicitudActiva" id="solicitud-tracker" tabindex="-1"
+                class="tracker-card tracker-card--compact"
+                [ngClass]="'tracker-card--' + solicitudActiva.estado"
+                [class.tracker-card--focused]="trackerFocused">
+                <div class="tracker-card__top">
+                    <div class="tracker-card__status">
+                        <span class="tracker-dot"></span>
+                        <ng-container [ngSwitch]="solicitudActiva.estado">
+                            <strong *ngSwitchCase="'pendiente'">Pedido enviado · Esperando al mesero</strong>
+                            <strong *ngSwitchCase="'aceptado'">¡Confirmado! Tu pedido pasó a cocina</strong>
+                            <strong *ngSwitchCase="'rechazado'">El mesero no pudo confirmar tu solicitud</strong>
+                            <strong *ngSwitchDefault>Estado del pedido</strong>
+                        </ng-container>
+                    </div>
+                    <button *ngIf="solicitudActiva.estado !== 'pendiente'" type="button" class="tracker-close" (click)="ocultarEstadoSolicitud()" aria-label="Cerrar">
+                        <i class="pi pi-times"></i>
+                    </button>
+                </div>
+                <p class="tracker-card__desc" *ngIf="solicitudActiva.estado === 'rechazado'">
+                    Motivo: <b>{{ solicitudActiva.motivo_rechazo || 'Consulta con tu mesero.' }}</b>
+                </p>
+            </div>
+
+            <!-- Menú central de 4 botones grandes -->
+            <div class="welcome-menu-grid" aria-label="Menú principal del comensal">
+                <button type="button" class="big-action big-action--primary" (click)="entrarALaCarta()">
+                    <span class="big-action__icon">
+                        <i class="fa-solid fa-utensils"></i>
+                    </span>
+                    <strong class="big-action__title">Carta y Pedir</strong>
+                    <span class="big-action__desc">Platos, vista 3D y pedido</span>
+                    <span *ngIf="totalUnidadesCarrito > 0" class="big-action__pill">{{ totalUnidadesCarrito }} en pedido</span>
+                </button>
+
+                <button type="button" class="big-action" (click)="abrirWifiModal()">
+                    <span class="big-action__icon big-action__icon--soft">
+                        <i class="pi pi-wifi"></i>
+                    </span>
+                    <strong class="big-action__title">WiFi Gratis</strong>
+                    <span class="big-action__desc">{{ config?.wifi_ssid || 'Clave y QR de red' }}</span>
+                </button>
+
+                <button type="button" class="big-action" (click)="abrirResenaGoogle()">
+                    <span class="big-action__icon big-action__icon--soft">
+                        <i class="pi pi-star-fill"></i>
+                    </span>
+                    <strong class="big-action__title">Reseña Google</strong>
+                    <span class="big-action__desc">Califica tu visita</span>
+                </button>
+
+                <button type="button" class="big-action" (click)="abrirBuzonModal()">
+                    <span class="big-action__icon big-action__icon--soft">
+                        <i class="pi pi-envelope"></i>
+                    </span>
+                    <strong class="big-action__title">Buzón</strong>
+                    <span class="big-action__desc">Sugerencias y reclamos</span>
+                </button>
+            </div>
+
+            <!-- Aviso discreto al pie si entró sin QR de mesa -->
+            <div *ngIf="!cargando && !mesaValida && mensajeMesa" class="welcome-notice">
+                <i class="pi pi-qrcode"></i>
+                <span>{{ mensajeMesa }}</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <!-- PANTALLA 2: CARTA DIGITAL, VISOR 3D Y CARRITO                           -->
+    <!-- ═══════════════════════════════════════════════════════════════════════ -->
+    <ng-container *ngIf="vistaActiva === 'carta'">
+    <header class="carta-hero">
+        <div class="carta-container">
+            <div class="carta-topbar">
+                <div class="carta-brand">
+                    <button type="button" class="carta-back-btn" (click)="volverAlInicio()" aria-label="Volver al inicio">
+                        <i class="pi pi-arrow-left"></i>
+                        <span>Inicio</span>
+                    </button>
+                    <div class="carta-brand__logo carta-brand__logo--sm">
+                        <img *ngIf="empresaLogo; else fallbackLogo" [src]="empresaLogo" [alt]="config?.nombre_local || 'Restaurante'" />
+                        <ng-template #fallbackLogo>
+                            <i class="fa-solid fa-fish-fins"></i>
+                        </ng-template>
+                    </div>
+                    <div class="carta-brand__text">
+                        <h1 class="carta-brand__name">{{ config?.nombre_local || 'El Puerto Cevichero de Willy' }}</h1>
+                    </div>
+                </div>
+
+                <!-- Identificador de Mesa -->
+                <div class="mesa-pill" [class.mesa-pill--valid]="mesaValida" [class.mesa-pill--readonly]="!mesaValida">
+                    <i class="pi pi-map-marker"></i>
+                    <span *ngIf="mesaActual">Mesa {{ mesaActual.numero }} · Piso {{ mesaActual.piso }}</span>
+                    <span *ngIf="!mesaActual">Carta Digital</span>
+                </div>
+            </div>
+
+            <!-- Aviso si no escaneó QR de mesa -->
+            <div *ngIf="!cargando && !mesaValida && mensajeMesa" class="mesa-notice">
+                <i class="pi pi-qrcode"></i>
+                <span>{{ mensajeMesa }}</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="carta-container carta-main">
+        <!-- ═══ SEGUIMIENTO EN VIVO DEL PEDIDO ENVIADO ═══ -->
+        <section *ngIf="solicitudActiva" id="solicitud-tracker" tabindex="-1"
+            class="tracker-card"
+            [ngClass]="'tracker-card--' + solicitudActiva.estado"
+            [class.tracker-card--focused]="trackerFocused">
+            <div class="tracker-card__top">
+                <div class="tracker-card__status">
+                    <span class="tracker-dot"></span>
+                    <ng-container [ngSwitch]="solicitudActiva.estado">
+                        <strong *ngSwitchCase="'pendiente'">Pedido enviado · Esperando confirmación del mesero</strong>
+                        <strong *ngSwitchCase="'aceptado'">¡Confirmado! Tu pedido ya pasó a cocina</strong>
+                        <strong *ngSwitchCase="'rechazado'">El mesero no pudo confirmar tu solicitud</strong>
+                        <strong *ngSwitchDefault>Estado de tu pedido</strong>
+                    </ng-container>
+                </div>
+                <button *ngIf="solicitudActiva.estado !== 'pendiente'" type="button" class="tracker-close" (click)="ocultarEstadoSolicitud()" title="Cerrar aviso">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <p class="tracker-card__desc" *ngIf="solicitudActiva.estado === 'pendiente'">
+                Notificamos al mesero de la <b>Mesa {{ solicitudActiva.numero_mesa }}</b>. En unos segundos lo aceptará y pasará a preparación.
+            </p>
+            <p class="tracker-card__desc" *ngIf="solicitudActiva.estado === 'aceptado'">
+                Atendido por <b>{{ solicitudActiva.atendido_por || 'tu mesero' }}</b>
+                <span *ngIf="solicitudActiva.idpedido_generado"> · Pedido N° {{ solicitudActiva.idpedido_generado }}</span>.
+                Puedes seguir agregando más platos cuando desees.
+            </p>
+            <p class="tracker-card__desc" *ngIf="solicitudActiva.estado === 'rechazado'">
+                Motivo: <b>{{ solicitudActiva.motivo_rechazo || 'Consulta con tu mesero.' }}</b>
+            </p>
+
+            <div class="tracker-items">
+                <span *ngFor="let it of solicitudActiva.items" class="tracker-item-chip">
+                    {{ it.cantidad }}× {{ it.nombre }}
+                </span>
+            </div>
+
+            <div class="tracker-post-cta" *ngIf="solicitudActiva.estado === 'aceptado' && config?.google_review_url">
+                <span>¿Te gustó la atención rápida desde tu mesa?</span>
+                <button type="button" class="tracker-review-btn" (click)="abrirResenaGoogle()">
+                    <i class="pi pi-star-fill"></i> Dejar reseña en Google
+                </button>
+            </div>
+        </section>
+
+        <!-- ═══ BUSCADOR + CATEGORÍAS ═══ -->
+        <section class="menu-controls">
+            <div class="search-box">
+                <i class="pi pi-search search-box__icon"></i>
+                <input type="text" [(ngModel)]="busqueda" placeholder="Buscar ceviche, arroz, trío, bebidas..." class="search-box__input" autocomplete="off" />
+                <button *ngIf="busqueda" type="button" class="search-box__clear" (click)="busqueda = ''" aria-label="Limpiar búsqueda">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <div class="cat-strip" role="tablist" aria-label="Categorías de la carta">
+                <button type="button" role="tab" class="cat-pill" [class.cat-pill--active]="!busqueda && categoriaActiva === 'top'" (click)="seleccionarCategoria('top')">
+                    <i class="pi pi-bolt"></i> Más Pedidos
+                </button>
+                <button type="button" role="tab" class="cat-pill" [class.cat-pill--active]="!busqueda && categoriaActiva === 'todos'" (click)="seleccionarCategoria('todos')">
+                    Todos
+                </button>
+                <button *ngFor="let cat of categorias" type="button" role="tab" class="cat-pill"
+                    [class.cat-pill--active]="!busqueda && categoriaActiva === cat.idcategoria"
+                    (click)="seleccionarCategoria(cat.idcategoria)">
+                    {{ cat.nombre }}
+                </button>
+            </div>
+        </section>
+
+        <!-- ═══ LOADING SKELETON ═══ -->
+        <section *ngIf="cargando" class="dish-grid" aria-busy="true">
+            <div *ngFor="let n of [1,2,3,4,5,6]" class="dish-card dish-card--skeleton">
+                <div class="skel-img"></div>
+                <div class="skel-body">
+                    <div class="skel-line skel-line--lg"></div>
+                    <div class="skel-line skel-line--sm"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ═══ GRILLA DE PLATOS ═══ -->
+        <section *ngIf="!cargando" class="dish-section">
+            <div *ngIf="platosVisibles.length > 0" class="carta-hint-bar">
+                <i class="pi pi-box"></i>
+                <span>Toca cualquier plato para verlo en <b>3D</b> y elegir toppings, para llevar o indicaciones.</span>
+            </div>
+
+            <div *ngIf="platosVisibles.length === 0" class="empty-menu">
+                <i class="pi pi-search"></i>
+                <h3>No encontramos platos con "{{ busqueda }}"</h3>
+                <p>Prueba buscando por otro nombre o vuelve a explorar las categorías.</p>
+                <button type="button" class="btn-primary-soft" (click)="seleccionarCategoria('todos')">Ver toda la carta</button>
+            </div>
+
+            <div *ngIf="platosVisibles.length > 0" class="dish-grid">
+                <article *ngFor="let plato of platosVisibles"
+                    class="dish-card"
+                    [class.dish-card--soldout]="!plato.disponible_hoy"
+                    [class.dish-card--in-cart]="getCantidadPlatoEnCarrito(plato.idproducto) > 0"
+                    (click)="abrirDetallePlato(plato)">
+
+                    <div class="dish-card__media">
+                        <img *ngIf="plato.imagen; else placeholderDish" [src]="plato.imagen" [alt]="plato.nombre" loading="lazy" />
+                        <ng-template #placeholderDish>
+                            <div class="dish-card__placeholder">
+                                <i class="fa-solid fa-bowl-food"></i>
+                                <span>{{ plato.categoriaNombre }}</span>
+                            </div>
+                        </ng-template>
+
+                        <span class="dish-3d-tag" *ngIf="plato.imagen || plato.modelo_3d_url">
+                            <i class="pi pi-box"></i> {{ plato.modelo_3d_url ? '3D Real' : 'Vista 3D' }}
+                        </span>
+
+                        <button *ngIf="plato.imagen || plato.modelo_3d_url"
+                            type="button"
+                            class="dish-expand-btn"
+                            (click)="expandirPlatoDirecto(plato, $event)"
+                            aria-label="Expandir vista del plato">
+                            <i class="pi pi-expand"></i>
+                            <span>Expandir</span>
+                        </button>
+
+                        <span class="dish-soldout-tag" *ngIf="!plato.disponible_hoy">Agotado</span>
+                    </div>
+
+                    <div class="dish-card__body">
+                        <div class="dish-card__head">
+                            <span class="dish-card__cat">{{ plato.categoriaNombre }}</span>
+                            <span class="dish-card__num" *ngIf="plato.numero_carta">#{{ plato.numero_carta }}</span>
+                        </div>
+
+                        <h2 class="dish-card__title">{{ plato.nombre }}</h2>
+                        <p class="dish-card__desc" *ngIf="plato.descripcion_carta">{{ plato.descripcion_carta }}</p>
+
+                        <div class="dish-card__footer">
+                            <span class="dish-card__price">
+                                <small>S/</small>{{ plato.preciounitario | number:'1.2-2' }}
+                            </span>
+
+                            <div class="dish-qty-controls" *ngIf="plato.disponible_hoy" (click)="$event.stopPropagation()">
+                                <ng-container *ngIf="getCantidadPlatoEnCarrito(plato.idproducto) > 0; else chooseBtn">
+                                    <button type="button" class="qty-btn qty-btn--minus"
+                                        (click)="restarRapido(plato, $event)" aria-label="Quitar uno">
+                                        <i class="pi pi-minus"></i>
+                                    </button>
+                                    <span class="qty-count">
+                                        {{ getCantidadPlatoEnCarrito(plato.idproducto) }}
+                                    </span>
+                                    <button type="button" class="qty-btn qty-btn--plus"
+                                        (click)="agregarRapido(plato, $event)" aria-label="Agregar uno más">
+                                        <i class="pi pi-plus"></i>
+                                    </button>
+                                </ng-container>
+                                <ng-template #chooseBtn>
+                                    <button type="button" class="qty-btn qty-btn--choose"
+                                        (click)="abrirDetallePlato(plato)" aria-label="Elegir y ver 3D">
+                                        <i class="pi pi-plus"></i> Elegir
+                                    </button>
+                                </ng-template>
+                            </div>
+                        </div>
+                    </div>
+                </article>
+            </div>
+        </section>
+    </main>
+    </ng-container>
+
+    <!-- ═══ BARRA FLOTANTE DEL CARRITO ═══ -->
+    <div *ngIf="totalUnidadesCarrito > 0 && !mostrarCarrito" class="cart-floating-wrap">
+        <button type="button" class="cart-floating-bar" (click)="mostrarCarrito = true">
+            <span class="cart-floating-bar__left">
+                <span class="cart-badge">{{ totalUnidadesCarrito }}</span>
+                <span class="cart-floating-bar__label">Ver mi pedido</span>
+            </span>
+            <span class="cart-floating-bar__price">S/ {{ totalCarrito | number:'1.2-2' }} <i class="pi pi-arrow-right"></i></span>
+        </button>
+    </div>
+
+    <!-- ═══ MODAL DETALLE DE PLATO + VISOR 3D INTERACTIVO ═══ -->
+    <div *ngIf="platoDetalle" class="sheet-backdrop" (click)="cerrarDetallePlato()">
+        <div class="sheet-modal sheet-modal--dish" (click)="$event.stopPropagation()">
+            <button type="button" class="sheet-close" (click)="cerrarDetallePlato()" aria-label="Cerrar">
+                <i class="pi pi-times"></i>
+            </button>
+
+            <!-- Escenario 3D compacto -->
+            <div class="stage3d-shell stage3d-shell--compact">
+                <button type="button" class="stage3d-expand-fab" (click)="abrirVista3dExpandida(); $event.stopPropagation()" aria-label="Expandir plato en pantalla completa">
+                    <i class="pi pi-expand"></i>
+                    <span>Expandir</span>
+                </button>
+
+                <!-- Modelo 3D real (.glb) si el plato lo tiene -->
+                <ng-container *ngIf="platoDetalle.modelo_3d_url; else interactivePhoto3d">
+                    <model-viewer
+                        class="stage3d-modelviewer"
+                        [attr.src]="platoDetalle.modelo_3d_url"
+                        [attr.poster]="platoDetalle.imagen || null"
+                        alt="Vista 3D del plato"
+                        camera-controls
+                        auto-rotate
+                        ar
+                        ar-modes="webxr scene-viewer quick-look"
+                        shadow-intensity="1">
+                    </model-viewer>
+                </ng-container>
+
+                <!-- Visor 3D interactivo de perspectiva, profundidad y brillo dinámico -->
+                <ng-template #interactivePhoto3d>
+                    <div #stage3dCard
+                        class="stage3d-card"
+                        [class.stage3d-card--autorotate]="autoRotar3d"
+                        (pointerdown)="on3dPointerDown($event)"
+                        (pointermove)="on3dPointerMove($event)"
+                        (pointerup)="on3dPointerUp()"
+                        (pointercancel)="on3dPointerUp()"
+                        (pointerleave)="on3dPointerLeave()">
+                        <div class="stage3d-inner">
+                            <img *ngIf="platoDetalle.imagen; else stageNoPhoto" [src]="platoDetalle.imagen" [alt]="platoDetalle.nombre" class="stage3d-img" draggable="false" />
+                            <ng-template #stageNoPhoto>
+                                <div class="stage3d-empty">
+                                    <i class="fa-solid fa-bowl-food"></i>
+                                    <span>{{ platoDetalle.categoriaNombre }}</span>
+                                </div>
+                            </ng-template>
+                            <div class="stage3d-glare"></div>
+                            <div class="stage3d-float-badge">
+                                <span class="stage3d-float-price">S/ {{ platoDetalle.preciounitario | number:'1.2-2' }}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="stage3d-toolbar">
+                        <span class="stage3d-hint">
+                            <i class="pi pi-arrows-alt"></i> Arrastra para girar
+                        </span>
+                        <div class="stage3d-toolbar-btns">
+                            <button type="button" class="stage3d-btn" [class.active]="gyroActivo" (click)="toggleGiroscopio3d()">
+                                <i class="pi pi-compass"></i> Sensor
+                            </button>
+                            <button type="button" class="stage3d-btn" [class.active]="autoRotar3d" (click)="resetearVista3d()">
+                                <i class="pi pi-sync"></i> 3D
+                            </button>
+                            <button type="button" class="stage3d-btn stage3d-btn--highlight" (click)="abrirVista3dExpandida()">
+                                <i class="pi pi-expand"></i> Expandir
+                            </button>
+                        </div>
+                    </div>
+                </ng-template>
+            </div>
+
+            <!-- Datos y personalización -->
+            <div class="dish-modal-body">
+                <div class="dish-modal-header">
+                    <div>
+                        <span class="dish-modal-cat">{{ platoDetalle.categoriaNombre }}</span>
+                        <h2 class="dish-modal-title">{{ platoDetalle.nombre }}</h2>
+                    </div>
+                    <strong class="dish-modal-price">S/ {{ platoDetalle.preciounitario | number:'1.2-2' }}</strong>
+                </div>
+
+                <p class="dish-modal-desc" *ngIf="platoDetalle.descripcion_carta">{{ platoDetalle.descripcion_carta }}</p>
+
+                <!-- Preferencias rápidas / toppings -->
+                <div class="dish-modal-group" *ngIf="toppingsDisponibles.length > 0">
+                    <label class="field-label">Preferencias rápidas (opcional)</label>
+                    <div class="topping-chips">
+                        <button *ngFor="let top of toppingsDisponibles.slice(0, 10)"
+                            type="button"
+                            class="topping-chip"
+                            [class.topping-chip--active]="toppingsDetalleIds.has(top.idtoppings)"
+                            (click)="toggleToppingDetalle(top.idtoppings)">
+                            {{ top.nombre }}
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Para llevar -->
+                <div class="dish-modal-group">
+                    <label class="switch-row">
+                        <input type="checkbox" [(ngModel)]="paraLlevarDetalle" />
+                        <span>Empacar este plato para llevar</span>
+                    </label>
+                </div>
+
+                <!-- Nota adicional -->
+                <div class="dish-modal-group">
+                    <label for="nota-plato" class="field-label">Nota para cocina (opcional)</label>
+                    <input id="nota-plato" type="text" [(ngModel)]="notaDetalle" maxlength="120"
+                        placeholder="Ej: sin cebolla, poco picante, aparte..." class="carta-input" />
+                </div>
+
+                <!-- Pie agregar -->
+                <div class="dish-modal-footer">
+                    <div class="stepper">
+                        <button type="button" (click)="cantidadDetalle = cantidadDetalle > 1 ? cantidadDetalle - 1 : 1" aria-label="Menos">
+                            <i class="pi pi-minus"></i>
+                        </button>
+                        <span>{{ cantidadDetalle }}</span>
+                        <button type="button" (click)="cantidadDetalle = cantidadDetalle + 1" aria-label="Más">
+                            <i class="pi pi-plus"></i>
+                        </button>
+                    </div>
+
+                    <button type="button" class="btn-primary-cta"
+                        [disabled]="!platoDetalle.disponible_hoy"
+                        (click)="confirmarAgregarDesdeDetalle()">
+                        {{ platoDetalle.disponible_hoy ? ((editingCartKey ? 'Guardar · S/ ' : 'Agregar · S/ ') + ((platoDetalle.preciounitario * cantidadDetalle) | number:'1.2-2')) : 'Agotado hoy' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ MODAL DELANTERO EXPANDIDO PARA VER TODO EL PLATO EN 3D ═══ -->
+    <div *ngIf="platoDetalle && vista3dExpandida" class="sheet-backdrop sheet-backdrop--expand" role="dialog" aria-modal="true" (click)="cerrarVista3dExpandida()">
+        <div class="expand3d-modal" (click)="$event.stopPropagation()">
+            <div class="expand3d-head">
+                <div>
+                    <span class="expand3d-cat">{{ platoDetalle.categoriaNombre }}</span>
+                    <h3>{{ platoDetalle.nombre }}</h3>
+                </div>
+                <button type="button" class="expand3d-close" (click)="cerrarVista3dExpandida()" aria-label="Cerrar vista ampliada">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <div class="expand3d-stage">
+                <ng-container *ngIf="platoDetalle.modelo_3d_url; else expandedPhoto3d">
+                    <model-viewer
+                        class="stage3d-modelviewer stage3d-modelviewer--expanded"
+                        [attr.src]="platoDetalle.modelo_3d_url"
+                        [attr.poster]="platoDetalle.imagen || null"
+                        alt="Vista 3D ampliada del plato"
+                        camera-controls
+                        auto-rotate
+                        ar
+                        ar-modes="webxr scene-viewer quick-look"
+                        shadow-intensity="1">
+                    </model-viewer>
+                </ng-container>
+
+                <ng-template #expandedPhoto3d>
+                    <div #stage3dExpandedCard
+                        class="stage3d-card stage3d-card--expanded"
+                        [class.stage3d-card--autorotate]="autoRotar3d"
+                        (pointerdown)="on3dPointerDown($event)"
+                        (pointermove)="on3dPointerMove($event)"
+                        (pointerup)="on3dPointerUp()"
+                        (pointercancel)="on3dPointerUp()"
+                        (pointerleave)="on3dPointerLeave()">
+                        <div class="stage3d-inner stage3d-inner--expanded">
+                            <img *ngIf="platoDetalle.imagen; else expandedNoPhoto"
+                                [src]="platoDetalle.imagen"
+                                [alt]="platoDetalle.nombre"
+                                class="stage3d-img stage3d-img--full"
+                                draggable="false" />
+                            <ng-template #expandedNoPhoto>
+                                <div class="stage3d-empty">
+                                    <i class="fa-solid fa-bowl-food"></i>
+                                    <span>{{ platoDetalle.categoriaNombre }}</span>
+                                </div>
+                            </ng-template>
+                            <div class="stage3d-glare"></div>
+                        </div>
+                    </div>
+                </ng-template>
+            </div>
+
+            <div class="expand3d-foot">
+                <div class="expand3d-meta">
+                    <strong class="expand3d-price">S/ {{ platoDetalle.preciounitario | number:'1.2-2' }}</strong>
+                    <span *ngIf="platoDetalle.descripcion_carta" class="expand3d-desc">{{ platoDetalle.descripcion_carta }}</span>
+                </div>
+                <div class="expand3d-actions">
+                    <ng-container *ngIf="!platoDetalle.modelo_3d_url">
+                        <button type="button" class="stage3d-btn" [class.active]="gyroActivo" (click)="toggleGiroscopio3d()">
+                            <i class="pi pi-compass"></i> Sensor
+                        </button>
+                        <button type="button" class="stage3d-btn" [class.active]="autoRotar3d" (click)="resetearVista3d()">
+                            <i class="pi pi-sync"></i> 3D
+                        </button>
+                    </ng-container>
+                    <button type="button" class="expand3d-back-btn" (click)="cerrarVista3dExpandida(expandidoDirecto)">
+                        <i [class]="expandidoDirecto ? 'pi pi-shopping-bag' : 'pi pi-arrow-left'"></i>
+                        {{ expandidoDirecto ? 'Elegir / Pedir' : 'Volver al pedido' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ MODAL CARRITO Y ENVÍO AL MESERO ═══ -->
+    <div *ngIf="mostrarCarrito" class="sheet-backdrop" (click)="mostrarCarrito = false">
+        <div class="sheet-modal sheet-modal--cart" (click)="$event.stopPropagation()">
+            <div class="sheet-head">
+                <div>
+                    <h2>Tu pedido <span *ngIf="mesaActual" class="head-mesa">· Mesa {{ mesaActual.numero }}</span></h2>
+                    <p>Al enviarlo, tu mesero recibirá la alerta y lo confirmará.</p>
+                </div>
+                <button type="button" class="sheet-close sheet-close--inline" (click)="mostrarCarrito = false" aria-label="Cerrar">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <div class="cart-list" *ngIf="carrito.length > 0">
+                <div *ngFor="let item of carrito" class="cart-row">
+                    <div class="cart-row__info">
+                        <strong>{{ item.nombre }}</strong>
+                        <div class="cart-row__meta">
+                            <span>S/ {{ item.preciounitario | number:'1.2-2' }} c/u</span>
+                            <span *ngIf="item.para_llevar" class="tag-llevar">Para llevar</span>
+                        </div>
+                        <div class="cart-row__tags" *ngIf="(item.toppings && item.toppings.length) || item.nota">
+                            <span *ngFor="let t of item.toppings" class="mini-tag">{{ t.nombre }}</span>
+                            <span *ngIf="item.nota" class="mini-note">{{ item.nota }}</span>
+                        </div>
+                        <button type="button" class="cart-edit-btn" (click)="editarItemCarrito(item)">
+                            <i class="pi pi-sliders-h"></i> Preferencias / Ver 3D
+                        </button>
+                    </div>
+
+                    <div class="cart-row__right">
+                        <div class="stepper stepper--sm">
+                            <button type="button" (click)="cambiarCantidadCarrito(item, -1)"><i class="pi pi-minus"></i></button>
+                            <span>{{ item.cantidad }}</span>
+                            <button type="button" (click)="cambiarCantidadCarrito(item, 1)"><i class="pi pi-plus"></i></button>
+                        </div>
+                        <span class="cart-row__sub">S/ {{ item.subtotal | number:'1.2-2' }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="cart-form">
+                <div class="dish-modal-group">
+                    <label for="cli-nombre" class="field-label">Tu nombre (opcional)</label>
+                    <input id="cli-nombre" type="text" [(ngModel)]="nombreCliente" maxlength="60" placeholder="Para llamarte cuando salga tu pedido" class="carta-input" />
+                </div>
+                <div class="dish-modal-group">
+                    <label for="cli-obs" class="field-label">Indicaciones generales (opcional)</label>
+                    <input id="cli-obs" type="text" [(ngModel)]="comentarioPedido" maxlength="160" placeholder="Ej: traer primero las bebidas, cubiertos extra..." class="carta-input" />
+                </div>
+            </div>
+
+            <div *ngIf="errorPedido" class="inline-alert inline-alert--err">
+                <i class="pi pi-exclamation-circle"></i>
+                <span>{{ errorPedido }}</span>
+            </div>
+
+            <div class="cart-summary">
+                <div class="cart-summary__row">
+                    <span>Total estimado ({{ totalUnidadesCarrito }})</span>
+                    <strong>S/ {{ totalCarrito | number:'1.2-2' }}</strong>
+                </div>
+
+                <button type="button" class="btn-primary-cta btn-primary-cta--full"
+                    [disabled]="enviandoPedido || carrito.length === 0 || !mesaValida"
+                    (click)="enviarPedidoAlMesero()">
+                    <i [class]="enviandoPedido ? 'pi pi-spin pi-spinner' : 'pi pi-send'"></i>
+                    <span>{{ enviandoPedido ? 'Enviando al mesero...' : (mesaValida ? 'Enviar pedido al mesero' : 'Escanea el QR de tu mesa para pedir') }}</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ MODAL WIFI GRATIS ═══ -->
+    <div *ngIf="mostrarWifiModal" class="sheet-backdrop" (click)="mostrarWifiModal = false">
+        <div class="sheet-modal sheet-modal--compact" (click)="$event.stopPropagation()">
+            <div class="sheet-head">
+                <div>
+                    <h2>WiFi del Local</h2>
+                    <p>Conéctate gratis mientras disfrutas tu pedido.</p>
+                </div>
+                <button type="button" class="sheet-close sheet-close--inline" (click)="mostrarWifiModal = false" aria-label="Cerrar">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <ng-container *ngIf="config?.wifi_ssid; else wifiSinConfig">
+                <div class="wifi-box">
+                    <div class="wifi-field">
+                        <span>Nombre de red (SSID)</span>
+                        <strong>{{ config?.wifi_ssid }}</strong>
+                    </div>
+                    <div class="wifi-field" *ngIf="config?.wifi_tipo !== 'nopass' && config?.wifi_password">
+                        <span>Contraseña</span>
+                        <div class="wifi-pass-row">
+                            <code>{{ config?.wifi_password }}</code>
+                            <button type="button" class="btn-copy-wifi" (click)="copiarClaveWifi()">
+                                <i [class]="wifiCopiado ? 'pi pi-check' : 'pi pi-copy'"></i>
+                                <span>{{ wifiCopiado ? 'Copiada' : 'Copiar' }}</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="wifi-qr-wrap" *ngIf="wifiQrDataUrl">
+                    <img [src]="wifiQrDataUrl" alt="QR para conectarse al WiFi" />
+                    <small>Escanea este código con la cámara de otro celular para conectarte al instante.</small>
+                </div>
+            </ng-container>
+
+            <ng-template #wifiSinConfig>
+                <div class="inline-alert">
+                    <i class="pi pi-wifi"></i>
+                    <span>Consulta la clave WiFi actual con tu mesero; pronto aparecerá aquí.</span>
+                </div>
+            </ng-template>
+        </div>
+    </div>
+
+    <!-- ═══ MODAL BUZÓN DE SUGERENCIAS ═══ -->
+    <div *ngIf="mostrarBuzonModal" class="sheet-backdrop" (click)="mostrarBuzonModal = false">
+        <div class="sheet-modal sheet-modal--compact" (click)="$event.stopPropagation()">
+            <div class="sheet-head">
+                <div>
+                    <h2>Buzón de Sugerencias</h2>
+                    <p>Tu opinión nos ayuda a atenderte mejor cada día.</p>
+                </div>
+                <button type="button" class="sheet-close sheet-close--inline" (click)="mostrarBuzonModal = false" aria-label="Cerrar">
+                    <i class="pi pi-times"></i>
+                </button>
+            </div>
+
+            <ng-container *ngIf="!buzonEnviadoOk; else buzonGracias">
+                <div class="dish-modal-group">
+                    <label class="field-label">¿Cómo fue tu experiencia?</label>
+                    <div class="stars-row">
+                        <button *ngFor="let s of [1,2,3,4,5]" type="button" class="star-btn"
+                            [class.active]="s <= buzonCalificacion"
+                            (click)="buzonCalificacion = s"
+                            [attr.aria-label]="s + ' estrellas'">
+                            <i class="pi pi-star-fill"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="dish-modal-group">
+                    <label class="field-label">Tipo de mensaje</label>
+                    <div class="tipo-pills">
+                        <button type="button" class="tipo-pill" [class.active]="buzonTipo === 'sugerencia'" (click)="buzonTipo = 'sugerencia'">Sugerencia</button>
+                        <button type="button" class="tipo-pill" [class.active]="buzonTipo === 'felicitacion'" (click)="buzonTipo = 'felicitacion'">Felicitación</button>
+                        <button type="button" class="tipo-pill" [class.active]="buzonTipo === 'reclamo'" (click)="buzonTipo = 'reclamo'">Reclamo</button>
+                    </div>
+                </div>
+
+                <div class="dish-modal-group">
+                    <label for="buzon-msg" class="field-label">Mensaje *</label>
+                    <textarea id="buzon-msg" rows="3" [(ngModel)]="buzonMensaje" maxlength="500"
+                        placeholder="Cuéntanos qué te gustó o qué podemos mejorar..." class="carta-input carta-input--area"></textarea>
+                </div>
+
+                <div class="buzon-two-col">
+                    <div class="dish-modal-group">
+                        <label for="buzon-nom" class="field-label">Nombre (opcional)</label>
+                        <input id="buzon-nom" type="text" [(ngModel)]="buzonNombre" maxlength="60" placeholder="Anónimo" class="carta-input" />
+                    </div>
+                    <div class="dish-modal-group">
+                        <label for="buzon-tel" class="field-label">Celular (opcional)</label>
+                        <input id="buzon-tel" type="tel" [(ngModel)]="buzonTelefono" maxlength="20" placeholder="999..." class="carta-input" />
+                    </div>
+                </div>
+
+                <div *ngIf="buzonError" class="inline-alert inline-alert--err">
+                    <i class="pi pi-exclamation-circle"></i>
+                    <span>{{ buzonError }}</span>
+                </div>
+
+                <button type="button" class="btn-primary-cta btn-primary-cta--full mt-3"
+                    [disabled]="enviandoBuzon" (click)="enviarBuzon()">
+                    <i [class]="enviandoBuzon ? 'pi pi-spin pi-spinner' : 'pi pi-check'"></i>
+                    <span>{{ enviandoBuzon ? 'Enviando...' : 'Enviar al buzón' }}</span>
+                </button>
+            </ng-container>
+
+            <ng-template #buzonGracias>
+                <div class="buzon-done">
+                    <div class="buzon-done__icon"><i class="pi pi-check"></i></div>
+                    <h3>¡Muchas gracias!</h3>
+                    <p>Tu mensaje fue registrado directamente para la administración del restaurante.</p>
+                    <button type="button" class="btn-primary-cta" (click)="mostrarBuzonModal = false">Volver a la carta</button>
+                </div>
+            </ng-template>
+        </div>
+    </div>
+
+    <!-- ═══ MODAL DE FOCUS AUTOMÁTICO SI EL MESERO RECHAZA LA SOLICITUD ═══ -->
+    <div *ngIf="mostrarAvisoRechazo && solicitudActiva?.estado === 'rechazado'" class="sheet-backdrop sheet-backdrop--alert" role="alertdialog" aria-modal="true" (click)="cerrarAvisoRechazo(false)">
+        <div class="sheet-modal sheet-modal--compact reject-focus-modal" (click)="$event.stopPropagation()">
+            <div class="reject-focus-modal__icon">
+                <i class="pi pi-exclamation-triangle"></i>
+            </div>
+            <h2 class="reject-focus-modal__title">El mesero no pudo confirmar tu solicitud</h2>
+            <p class="reject-focus-modal__reason">
+                Motivo: <strong>{{ solicitudActiva?.motivo_rechazo || 'Consulta con tu mesero.' }}</strong>
+            </p>
+            <div class="tracker-items reject-focus-modal__items" *ngIf="solicitudActiva?.items?.length">
+                <span *ngFor="let it of solicitudActiva?.items" class="tracker-item-chip">
+                    {{ it.cantidad }}× {{ it.nombre }}
+                </span>
+            </div>
+            <div class="reject-focus-modal__actions">
+                <button #rechazoModalBtn type="button" class="btn-primary-cta btn-primary-cta--full" (click)="cerrarAvisoRechazo(true)">
+                    <i class="pi pi-refresh"></i> Entendido, elegir otro plato
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

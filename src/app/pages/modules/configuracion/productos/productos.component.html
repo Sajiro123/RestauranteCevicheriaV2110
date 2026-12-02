@@ -158,8 +158,12 @@
                         <!-- 2. Nombre del Plato con Avatar Circular -->
                         <td>
                             <div class="product-cell">
-                                <div class="product-avatar-circle">
-                                    <i class="fa-solid fa-bowl-food"></i>
+                                <div class="product-avatar-circle" [class.has-photo]="!!getImagenValida(producto.imagen)">
+                                    <img *ngIf="getImagenValida(producto.imagen) as imgUrl; else defaultDishIcon"
+                                        [src]="imgUrl" [alt]="producto.nombre" class="product-avatar-img" />
+                                    <ng-template #defaultDishIcon>
+                                        <i class="fa-solid fa-bowl-food"></i>
+                                    </ng-template>
                                 </div>
                                 <div class="product-meta">
                                     <span class="product-title">{{ producto.nombre }}</span>
@@ -250,7 +254,7 @@
 </div>
 
 <!-- ── MODAL CREAR / EDITAR PRODUCTO ── -->
-<p-dialog [(visible)]="productoDialog" [style]="{ width: '560px' }" [modal]="true" [draggable]="false" [resizable]="false" styleClass="productos-dialog">
+<p-dialog [(visible)]="productoDialog" [style]="{ width: '620px', maxWidth: '95vw' }" [modal]="true" [draggable]="false" [resizable]="false" styleClass="productos-dialog">
     <ng-template pTemplate="header">
         <div class="dialog-header-custom">
             <div class="dialog-header-icon">
@@ -283,7 +287,19 @@
 
             <!-- Categoría -->
             <div class="form-field">
-                <label for="idcategoria" class="field-label">Categoría del Menú *</label>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px;">
+                    <label for="idcategoria" class="field-label" style="margin-bottom: 0;">Categoría del Menú *</label>
+                    <button type="button" class="p-button-link" style="background: none; border: none; color: #0369a1; font-size: 12px; font-weight: 700; cursor: pointer; padding: 0;"
+                        (click)="mostrarNuevaCategoria = !mostrarNuevaCategoria">
+                        {{ mostrarNuevaCategoria ? 'Cancelar' : '+ Nueva categoría' }}
+                    </button>
+                </div>
+                <div *ngIf="mostrarNuevaCategoria" style="display: flex; gap: 6px; margin-bottom: 8px;">
+                    <input type="text" pInputText [(ngModel)]="nuevaCategoriaNombre" [ngModelOptions]="{standalone: true}"
+                        placeholder="Ej: Promociones, Postres..." class="w-full" (keydown.enter)="$event.preventDefault(); crearCategoriaRapida()" />
+                    <button type="button" pButton label="Crear" icon="pi pi-check" size="small"
+                        [disabled]="creandoCategoria" (click)="crearCategoriaRapida()"></button>
+                </div>
                 <p-select formControlName="idcategoria" inputId="idcategoria" [options]="categorias"
                     optionLabel="nombre" optionValue="idcategoria" placeholder="Seleccione la categoría correspondiente"
                     class="w-full custom-dialog-select" [class.ng-invalid]="productoForm.get('idcategoria')?.invalid && submitted" />
@@ -326,6 +342,67 @@
                     <label for="numero_carta" class="field-label">N° de Posición en Carta</label>
                     <p-inputnumber id="numero_carta" formControlName="numero_carta" placeholder="Ej: 1, 2, 3..." class="w-full" />
                     <small class="field-hint">Orden en el que se listará en la carta impresa o digital.</small>
+                </div>
+            </div>
+
+            <!-- Imagen del Plato + Carta QR y Vista 3D -->
+            <div class="form-field carta-qr-media-box">
+                <label class="field-label">Foto del Plato (Carta QR y Visor 3D)</label>
+                <div class="media-upload-row">
+                    <div class="media-preview-thumb" [class.has-image]="!!productoForm.get('imagen')?.value">
+                        <img *ngIf="productoForm.get('imagen')?.value; else noFotoTpl"
+                            [src]="productoForm.get('imagen')?.value" alt="Vista previa del plato" />
+                        <ng-template #noFotoTpl>
+                            <i class="fa-solid fa-camera"></i>
+                            <span>Sin foto</span>
+                        </ng-template>
+                    </div>
+                    <div class="media-upload-controls">
+                        <div class="media-btn-row">
+                            <label class="btn-upload-foto" [class.disabled]="subiendoImagen">
+                                <i [class]="subiendoImagen ? 'pi pi-spin pi-spinner' : 'pi pi-upload'"></i>
+                                <span>{{ subiendoImagen ? 'Subiendo...' : (productoForm.get('imagen')?.value ? 'Cambiar foto' : 'Subir foto') }}</span>
+                                <input type="file" accept="image/*" (change)="onSeleccionarImagenPlato($event)" hidden [disabled]="subiendoImagen" />
+                            </label>
+                            <button *ngIf="productoForm.get('imagen')?.value" type="button" class="btn-remove-foto" (click)="quitarImagenPlato()">
+                                <i class="pi pi-trash"></i> Quitar
+                            </button>
+                        </div>
+                        <small class="field-hint">
+                            Se optimiza automáticamente para cargar rápido en el celular del cliente y se visualiza con efecto 3D interactivo.
+                        </small>
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <label for="descripcion_carta" class="field-label">Descripción breve en Carta Digital</label>
+                    <textarea id="descripcion_carta" formControlName="descripcion_carta" rows="2"
+                        placeholder="Ej: Pesca fresca del día marinada en limón norteño, camote glaseado y cancha crocante."
+                        class="w-full carta-textarea"></textarea>
+                </div>
+
+                <div class="mt-2.5">
+                    <label for="modelo_3d_url" class="field-label">Modelo 3D real opcional (.glb)</label>
+                    <div class="media-3d-row">
+                        <input type="text" pInputText id="modelo_3d_url" formControlName="modelo_3d_url"
+                            placeholder="URL .glb opcional o sube un escaneo 3D" class="w-full text-xs" />
+                        <label class="btn-upload-glb" [class.disabled]="subiendoModelo3d" title="Subir archivo .glb">
+                            <i [class]="subiendoModelo3d ? 'pi pi-spin pi-spinner' : 'pi pi-box'"></i>
+                            <span>{{ subiendoModelo3d ? '...' : '.GLB' }}</span>
+                            <input type="file" accept=".glb,.gltf" (change)="onSeleccionarModelo3d($event)" hidden [disabled]="subiendoModelo3d" />
+                        </label>
+                    </div>
+                </div>
+
+                <div class="carta-toggles-row">
+                    <label class="carta-toggle-item">
+                        <p-checkbox formControlName="mostrar_en_carta" [binary]="true"></p-checkbox>
+                        <span>Mostrar en Carta QR del cliente</span>
+                    </label>
+                    <label class="carta-toggle-item">
+                        <p-checkbox formControlName="disponible_hoy" [binary]="true"></p-checkbox>
+                        <span>Disponible hoy (stock activo)</span>
+                    </label>
                 </div>
             </div>
 
