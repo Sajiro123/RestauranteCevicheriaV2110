@@ -169,6 +169,9 @@
                                     <span class="product-title">{{ producto.nombre }}</span>
                                     <span class="product-code" *ngIf="producto.codigo">Cód: {{ producto.codigo }}</span>
                                     <span class="product-code" *ngIf="!producto.codigo">ID: #{{ producto.idproducto }}</span>
+                                    <span *ngIf="producto.modelo_3d_url" style="display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;color:#0369a1;background:#e0f2fe;padding:1px 6px;border-radius:999px;width:fit-content;margin-top:2px;">
+                                        <i class="pi pi-box" style="font-size:9px;"></i> 3D activo
+                                    </span>
                                 </div>
                             </div>
                         </td>
@@ -308,6 +311,16 @@
                 </small>
             </div>
 
+            <!-- Subsección en Carta (idtipoproducto: Ceviches, Sudados, Parihuelas, Chaufas...) -->
+            <div class="form-field" *ngIf="tiposCarta.length > 0">
+                <label for="idtipoproducto" class="field-label">Tipo / Sección en Carta (opcional)</label>
+                <p-select formControlName="idtipoproducto" inputId="idtipoproducto" [options]="tiposCarta"
+                    optionLabel="nombre" optionValue="idproducto" [showClear]="true"
+                    placeholder="Ej: Ceviche, Chaufas, Sudados, Parihuelas..."
+                    class="w-full custom-dialog-select" />
+                <small class="field-hint">Agrupa el plato en las categorías culinarias de la Carta Digital (Ceviches, Sudados, Jaleas...).</small>
+            </div>
+
             <!-- Fila: Acrónimo y Precio -->
             <div class="form-row">
                 <div class="form-field flex-1">
@@ -347,7 +360,7 @@
 
             <!-- Imagen del Plato + Carta QR y Vista 3D -->
             <div class="form-field carta-qr-media-box">
-                <label class="field-label">Foto del Plato (Carta QR y Visor 3D)</label>
+                <label class="field-label">Foto del Plato (miniatura y precarga antes del 3D)</label>
                 <div class="media-upload-row">
                     <div class="media-preview-thumb" [class.has-image]="!!productoForm.get('imagen')?.value">
                         <img *ngIf="productoForm.get('imagen')?.value; else noFotoTpl"
@@ -369,7 +382,7 @@
                             </button>
                         </div>
                         <small class="field-hint">
-                            Se optimiza automáticamente para cargar rápido en el celular del cliente y se visualiza con efecto 3D interactivo.
+                            Esta foto aparece en la tarjeta del plato y como precarga rápida antes de expandir el modelo 3D.
                         </small>
                     </div>
                 </div>
@@ -392,6 +405,9 @@
                             <input type="file" accept=".glb,.gltf" (change)="onSeleccionarModelo3d($event)" hidden [disabled]="subiendoModelo3d" />
                         </label>
                     </div>
+                    <small *ngIf="productoForm.get('modelo_3d_url')?.value && !productoForm.get('imagen')?.value" class="field-hint" style="color:#0369a1;font-weight:700;">
+                        Tip: sube también arriba una "Foto del Plato" para que el cliente la vea al instante como precarga antes de abrir el 3D.
+                    </small>
                 </div>
 
                 <div class="carta-toggles-row">

@@ -30,14 +30,19 @@ import { AuthService } from '../../services/auth.service';
                 <div class="qr-alert-header">
                     <div class="qr-alert-header__left">
                         <div class="qr-alert-icon">
-                            <i class="pi pi-qrcode"></i>
+                            <i [class]="esSolicitudDelivery(solicitudActiva) ? 'fa-solid fa-motorcycle' : 'pi pi-qrcode'"></i>
                         </div>
                         <div>
-                            <span class="qr-alert-eyebrow">NUEVO PEDIDO DESDE CARTA QR</span>
-                            <h3 class="qr-alert-title">
+                            <span class="qr-alert-eyebrow">{{ esSolicitudDelivery(solicitudActiva) ? 'NUEVO PEDIDO DELIVERY WEB' : 'NUEVO PEDIDO DESDE CARTA QR' }}</span>
+                            <h3 class="qr-alert-title" *ngIf="!esSolicitudDelivery(solicitudActiva); else tituloDeliveryAlert">
                                 Mesa {{ solicitudActiva.numero_mesa }}
                                 <span *ngIf="solicitudActiva.piso" class="qr-alert-piso">· Piso {{ solicitudActiva.piso }}</span>
                             </h3>
+                            <ng-template #tituloDeliveryAlert>
+                                <h3 class="qr-alert-title">
+                                    Delivery · {{ solicitudActiva.nombre_cliente || 'Cliente Web' }}
+                                </h3>
+                            </ng-template>
                         </div>
                     </div>
 
@@ -547,6 +552,14 @@ export class AlertaPedidoMesaComponent implements OnInit, OnDestroy {
         }
 
         this.cd.detectChanges();
+    }
+
+    esSolicitudDelivery(sol: SolicitudPedidoMesa | null): boolean {
+        if (!sol) return false;
+        return (
+            String(sol.numero_mesa || '').trim() === '0' ||
+            String(sol.piso || '').toLowerCase() === 'delivery'
+        );
     }
 
     abrirSiguientePendiente(): void {

@@ -55,41 +55,63 @@
 <div *ngIf="cajaAbierta && !isOrderViewActive"
     class="bg-slate-50 w-full h-[calc(100vh-80px)] lg:h-[calc(100vh-60px)] flex flex-col lg:flex-row overflow-hidden font-sans">
 
-    <!-- RIGHT: Delivery Sidebar (Visible SOLO cuando se muestran las mesas, oculto al abrir una mesa) -->
+    <!-- RIGHT: Panel unificado Pagos en Vivo / Delivery (Visible SOLO cuando se muestran las mesas) -->
     <aside *ngIf="!(mesaSeleccionada && pedido_mesa_status)"
-        class="order-2 lg:order-2 w-full bg-[#f8f7f5] lg:border-l border-t lg:border-t-0 border-stone-200 flex flex-col flex-shrink-0 h-[36vh] lg:h-full z-10 lg:static relative shadow-sm transition-all duration-300 ease-in-out"
+        class="order-2 lg:order-2 w-full bg-[#141312] lg:border-l border-t lg:border-t-0 border-stone-800 flex flex-col flex-shrink-0 h-[38vh] lg:h-full z-10 lg:static relative shadow-sm transition-all duration-300 ease-in-out"
         [ngClass]="{
-            'lg:w-[52px]': isDeliveryCollapsed,
-            'lg:w-[248px] xl:w-[272px]': !isDeliveryCollapsed
+            'lg:w-[54px]': isDeliveryCollapsed,
+            'lg:w-[272px] xl:w-[296px]': !isDeliveryCollapsed
         }">
 
-        <!-- Header: Expanded Mode -->
+        <!-- Header: Expanded Mode con Switcher Pagos en Vivo / Delivery -->
         <div *ngIf="!isDeliveryCollapsed"
-            class="px-3.5 pt-3 pb-3 bg-gradient-to-br from-[#1c1917] to-[#292524] text-white z-20 flex flex-col gap-2.5 flex-shrink-0">
-            <div class="flex justify-between items-center gap-2">
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-400/30 text-amber-400 flex items-center justify-center flex-shrink-0">
-                        <i class="fa-solid fa-motorcycle text-sm"></i>
-                    </div>
-                    <div class="flex flex-col leading-tight min-w-0">
-                        <span class="text-[9px] font-bold uppercase tracking-[0.14em] text-stone-400">Para llevar</span>
-                        <div class="flex items-center gap-1.5">
-                            <span class="text-sm font-extrabold text-white tracking-tight truncate">Delivery</span>
+            class="px-3 pt-3 pb-2.5 bg-[#0f1014] border-b border-stone-800 text-white z-20 flex flex-col gap-2.5 flex-shrink-0">
+            <div class="flex items-center justify-between gap-2">
+                <!-- Switcher Pill -->
+                <div class="flex-1 flex items-center bg-[#181920] border border-stone-800 rounded-xl p-1 gap-1 min-w-0">
+                    <button type="button"
+                        (click)="setRightSidebarTab('pagos')"
+                        class="flex-1 py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer border-0 leading-tight"
+                        [ngClass]="rightSidebarTab === 'pagos'
+                            ? 'bg-[#7c3aed] text-white shadow-sm'
+                            : 'bg-transparent text-stone-400 hover:text-stone-200'">
+                        <div class="flex items-center gap-1">
+                            <span class="text-sm leading-none">💸</span>
+                            <span *ngIf="pagosDigitalesPendientes.length > 0"
+                                class="px-1.5 py-0.5 text-[10px] font-black rounded-full leading-none tabular-nums"
+                                [ngClass]="rightSidebarTab === 'pagos' ? 'bg-emerald-400 text-slate-950' : 'bg-stone-700 text-stone-200'">
+                                {{ pagosDigitalesPendientes.length }}
+                            </span>
+                        </div>
+                        <span class="whitespace-nowrap">Pagos en Vivo</span>
+                    </button>
+
+                    <button type="button"
+                        (click)="setRightSidebarTab('delivery')"
+                        class="flex-1 py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold flex flex-col items-center justify-center gap-0.5 transition-all cursor-pointer border-0 leading-tight"
+                        [ngClass]="rightSidebarTab === 'delivery'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'bg-transparent text-stone-400 hover:text-stone-200'">
+                        <div class="flex items-center gap-1">
+                            <span class="text-sm leading-none">🛵</span>
                             <span *ngIf="pedidosDelivery.length > 0"
-                                class="px-2 py-0.5 text-[11px] font-extrabold bg-amber-400 text-stone-950 rounded-full leading-none flex-shrink-0 tabular-nums">
+                                class="px-1.5 py-0.5 text-[10px] font-black rounded-full leading-none tabular-nums"
+                                [ngClass]="rightSidebarTab === 'delivery' ? 'bg-amber-400 text-stone-950' : 'bg-stone-700 text-stone-200'">
                                 {{ pedidosDelivery.length }}
                             </span>
                         </div>
-                    </div>
+                        <span class="whitespace-nowrap">Delivery</span>
+                    </button>
                 </div>
+
                 <button type="button"
                     class="hidden lg:flex w-7 h-7 rounded-lg hover:bg-white/10 text-stone-300 hover:text-white items-center justify-center cursor-pointer border border-white/10 bg-white/5 transition-colors flex-shrink-0"
-                    (click)="toggleDeliveryCollapse()" title="Contraer panel Delivery">
+                    (click)="toggleDeliveryCollapse()" title="Ocultar panel derecho">
                     <i class="pi pi-angle-right text-xs"></i>
                 </button>
             </div>
 
-            <button type="button"
+            <button *ngIf="rightSidebarTab === 'delivery'" type="button"
                 class="w-full py-2 px-3 bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white text-xs font-extrabold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer border-0"
                 (click)="seleccionarMesa({ numero: '0', estado: '0', pedidos: [] })">
                 <i class="pi pi-plus text-[11px] font-bold"></i>
@@ -99,15 +121,24 @@
 
         <!-- Header / Strip: Collapsed Mode (Desktop) -->
         <div *ngIf="isDeliveryCollapsed"
-            class="hidden lg:flex flex-col items-center justify-between h-full py-3.5 bg-[#1c1917] text-white cursor-pointer select-none"
-            (click)="toggleDeliveryCollapse()" title="Expandir panel de Delivery">
+            class="hidden lg:flex flex-col items-center justify-between h-full py-3.5 bg-[#0f1014] text-white cursor-pointer select-none"
+            (click)="toggleDeliveryCollapse()" title="Mostrar panel Pagos / Delivery">
             <div class="flex flex-col items-center gap-3">
                 <button type="button"
                     class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/15 transition-colors cursor-pointer"
-                    title="Expandir Delivery">
+                    title="Expandir panel">
                     <i class="pi pi-angle-left text-xs font-bold"></i>
                 </button>
                 <div class="relative mt-1">
+                    <div class="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-300 flex items-center justify-center">
+                        <i class="pi pi-wallet text-xs"></i>
+                    </div>
+                    <span *ngIf="pagosDigitalesPendientes.length > 0"
+                        class="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 text-[10px] font-black bg-emerald-400 text-slate-950 rounded-full min-w-[18px] text-center leading-none shadow-sm tabular-nums">
+                        {{ pagosDigitalesPendientes.length }}
+                    </span>
+                </div>
+                <div class="relative">
                     <div class="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
                         <i class="fa-solid fa-motorcycle text-xs"></i>
                     </div>
@@ -116,22 +147,23 @@
                         {{ pedidosDelivery.length }}
                     </span>
                 </div>
-                <span
-                    class="text-[10px] font-extrabold text-stone-300 tracking-[0.2em] [writing-mode:vertical-lr] rotate-180 mt-2">
-                    DELIVERY
+                <span class="text-[10px] font-extrabold text-stone-300 tracking-[0.2em] [writing-mode:vertical-lr] rotate-180 mt-2">
+                    {{ rightSidebarTab === 'pagos' ? 'PAGOS' : 'DELIVERY' }}
                 </span>
             </div>
-            <button type="button"
-                class="w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center border-0 shadow-sm transition-colors cursor-pointer"
-                (click)="$event.stopPropagation(); seleccionarMesa({ numero: '0', estado: '0', pedidos: [] })"
-                title="Nuevo Delivery">
-                <i class="pi pi-plus text-xs font-bold"></i>
-            </button>
         </div>
 
-        <!-- Orders List: Visible when not collapsed (or on mobile) -->
-        <div *ngIf="!isDeliveryCollapsed"
-            class="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar">
+        <!-- TAB PAGOS EN VIVO -->
+        <div *ngIf="!isDeliveryCollapsed && rightSidebarTab === 'pagos'" class="flex-1 overflow-hidden flex flex-col">
+            <app-notificaciones-pagos
+                class="flex-1 min-h-0 flex flex-col"
+                [pedidosAbiertos]="pedidosAbiertosResumen">
+            </app-notificaciones-pagos>
+        </div>
+
+        <!-- TAB DELIVERY: Orders List -->
+        <div *ngIf="!isDeliveryCollapsed && rightSidebarTab === 'delivery'"
+            class="flex-1 overflow-y-auto p-2.5 space-y-2 custom-scrollbar bg-[#f8f7f5]">
             <div *ngFor="let pedido of pedidosDelivery"
                 class="bg-white p-2.5 rounded-xl border border-stone-200/90 hover:border-blue-400 hover:shadow-md cursor-pointer transition-all duration-150 active:scale-[0.99] group"
                 (click)="seleccionarMesa({ numero: '0', estado: '0', pedidos: [], idpedido: pedido.idpedido })">
@@ -1175,6 +1207,58 @@
                     <span *ngIf="diferenciaCobro === 0" class="text-emerald-400 font-bold">✓ 100% Cubierto</span>
                     <span *ngIf="diferenciaCobro > 0" class="text-blue-300 font-bold">Vuelto sugerido: S/ {{
                         diferenciaCobro | number:'1.2-2' }}</span>
+                </div>
+            </div>
+
+            <!-- PAGOS DIGITALES RECIBIDOS EN TIEMPO REAL (INTERBANK / YAPE / PLIN) -->
+            <div *ngIf="pagosDigitalesPendientes.length > 0"
+                class="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-900 flex items-center gap-1.5">
+                        <i class="pi pi-bell text-emerald-600"></i>
+                        Pagos recibidos sin asignar ({{ pagosDigitalesPendientes.length }})
+                    </span>
+                    <button type="button" (click)="refrescarPagosDigitalesEnCobro()"
+                        class="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 bg-white px-2 py-0.5 rounded-md border border-emerald-200 cursor-pointer">
+                        <i class="pi pi-refresh text-[10px]"></i> Actualizar
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                    <button *ngFor="let pago of pagosDigitalesPendientes" type="button"
+                        (click)="toggleVincularPagoDigital(pago)"
+                        class="p-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2"
+                        [ngClass]="estaPagoDigitalVinculado(pago.id)
+                            ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
+                            : 'bg-white hover:bg-emerald-50 text-slate-800 border-emerald-200'">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-black text-sm tabular-nums">S/ {{ pago.monto | number:'1.2-2' }}</span>
+                                <span class="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded"
+                                    [ngClass]="estaPagoDigitalVinculado(pago.id)
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-emerald-100 text-emerald-800'">
+                                    {{ pago.origen || pago.metodo }}
+                                </span>
+                            </div>
+                            <div class="text-[11px] truncate font-semibold mt-0.5"
+                                [ngClass]="estaPagoDigitalVinculado(pago.id) ? 'text-emerald-100' : 'text-slate-500'">
+                                {{ pago.remitente }} · {{ formatearHoraPagoDigital(pago.created_at) }}
+                            </div>
+                        </div>
+                        <div class="flex-shrink-0">
+                            <i class="pi text-sm"
+                                [ngClass]="estaPagoDigitalVinculado(pago.id)
+                                    ? 'pi-check-circle text-white'
+                                    : (pago.monto === Pedido_cobrar.total ? 'pi-star-fill text-emerald-500' : 'pi-plus-circle text-slate-400')"></i>
+                        </div>
+                    </button>
+                </div>
+
+                <div *ngIf="pagosDigitalesVinculadosIds.length > 0"
+                    class="text-[11px] font-bold text-emerald-800 flex items-center gap-1.5">
+                    <i class="pi pi-link text-xs"></i>
+                    <span>{{ pagosDigitalesVinculadosIds.length }} pago(s) real(es) vinculado(s). Si falta saldo, ingresa el resto en Efectivo u otro método.</span>
                 </div>
             </div>
 

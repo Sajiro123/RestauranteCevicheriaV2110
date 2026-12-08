@@ -20,6 +20,7 @@ export class ProductosComponent {
 
     productos: any[] = [];
     categorias: any[] = [];
+    tiposCarta: Array<{ idproducto: number; nombre: string }> = [];
     productoDialog: boolean = false;
     producto: any = {};
     submitted: boolean = false;
@@ -48,6 +49,7 @@ export class ProductosComponent {
             nombre: ['', [Validators.required, Validators.minLength(2)]],
             preciounitario: [0, [Validators.required, Validators.min(0)]],
             idcategoria: ['', Validators.required],
+            idtipoproducto: [null],
             acronimo: ['', [Validators.required, Validators.maxLength(20)]],
             numero_carta: [null, [Validators.min(0)]],
             en_chatbot: [false],
@@ -71,12 +73,26 @@ export class ProductosComponent {
         try {
             const { url, viaStorage } = await this.cartaService.subirImagenPlato(file, this.producto?.idproducto);
             this.productoForm.patchValue({ imagen: url });
+
+            // Si estamos editando un plato existente, persistir inmediatamente la foto para evitar perderla si se cierra el modal
+            if (this.isEditing && this.producto?.idproducto) {
+                const { error: saveImgErr } = await this.supabaseService.client
+                    .from('producto')
+                    .update({ imagen: url })
+                    .eq('idproducto', this.producto.idproducto);
+                if (!saveImgErr) {
+                    this.producto.imagen = url;
+                    const idx = this.productos.findIndex((p) => p.idproducto === this.producto.idproducto);
+                    if (idx !== -1) this.productos[idx].imagen = url;
+                }
+            }
+
             this.messageService.add({
                 severity: 'success',
-                summary: 'Foto cargada',
+                summary: 'Foto guardada',
                 detail: viaStorage
-                    ? 'Imagen optimizada y subida a Supabase Storage.'
-                    : 'Imagen optimizada y lista para guardar en el producto.',
+                    ? 'Imagen optimizada, subida y vinculada al plato.'
+                    : 'Imagen optimizada y lista para el plato.',
                 life: 2800
             });
         } catch (err: any) {
@@ -107,10 +123,23 @@ export class ProductosComponent {
                 throw new Error(res.error || 'No se pudo subir el modelo 3D.');
             }
             this.productoForm.patchValue({ modelo_3d_url: res.url });
+
+            if (this.isEditing && this.producto?.idproducto) {
+                const { error: save3dErr } = await this.supabaseService.client
+                    .from('producto')
+                    .update({ modelo_3d_url: res.url })
+                    .eq('idproducto', this.producto.idproducto);
+                if (!save3dErr) {
+                    this.producto.modelo_3d_url = res.url;
+                    const idx = this.productos.findIndex((p) => p.idproducto === this.producto.idproducto);
+                    if (idx !== -1) this.productos[idx].modelo_3d_url = res.url;
+                }
+            }
+
             this.messageService.add({
                 severity: 'success',
-                summary: 'Modelo 3D cargado',
-                detail: 'Archivo .glb listo para visualizarse en 3D real en la carta QR.',
+                summary: 'Modelo 3D guardado',
+                detail: 'Archivo .glb vinculado y listo para visualizarse en 3D real en la carta QR.',
                 life: 3200
             });
         } catch (err: any) {
@@ -258,10 +287,22 @@ export class ProductosComponent {
 
     async loadCategorias() {
         try {
-            const { data, error } = await this.supabaseService.client.from('categoria').select('*').is('deleted', null).order('nombre');
+            const [{ data, error }, { data: padresData }] = await Promise.all([
+                this.supabaseService.client.from('categoria').select('*').is('deleted', null).order('nombre'),
+                this.supabaseService.client
+                    .from('producto')
+                    .select('idproducto, nombre')
+                    .is('deleted', null)
+                    .is('preciounitario', null)
+                    .order('idproducto')
+            ]);
 
             if (error) throw error;
             this.categorias = data || [];
+            this.tiposCarta = (padresData || []).map((t: any) => ({
+                idproducto: Number(t.idproducto),
+                nombre: String(t.nombre || '').trim()
+            }));
         } catch (error) {
             console.error('Error loading categorias:', error);
             this.messageService.add({
@@ -326,6 +367,7 @@ export class ProductosComponent {
             nombre: '',
             preciounitario: 0,
             idcategoria: '',
+            idtipoproducto: null,
             acronimo: '',
             numero_carta: null,
             en_chatbot: false,
@@ -347,6 +389,7 @@ export class ProductosComponent {
             nombre: producto.nombre,
             preciounitario: producto.preciounitario,
             idcategoria: producto.idcategoria,
+            idtipoproducto: producto.idtipoproducto ?? null,
             acronimo: producto.acronimo,
             en_chatbot: !!producto.en_chatbot,
             imagen: this.getImagenValida(producto.imagen) || '',
@@ -439,6 +482,7 @@ export class ProductosComponent {
                     nombre: formData.nombre,
                     preciounitario: formData.preciounitario,
                     idcategoria: formData.idcategoria,
+                    idtipoproducto: formData.idtipoproducto || null,
                     acronimo: formData.acronimo,
                     numero_carta: formData.numero_carta,
                     en_chatbot: !!formData.en_chatbot,
