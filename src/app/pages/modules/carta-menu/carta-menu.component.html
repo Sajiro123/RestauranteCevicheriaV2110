@@ -39,10 +39,10 @@
             <button type="button" [class.active]="!busqueda && categoriaActiva === 'todos'" (click)="categoriaActiva = 'todos'; busqueda = ''">
                 Todos <span>{{ platos.length }}</span>
             </button>
-            <button *ngFor="let c of categorias" type="button"
-                [class.active]="!busqueda && categoriaActiva === c.idcategoria"
-                (click)="categoriaActiva = c.idcategoria; busqueda = ''">
-                {{ c.nombre }} <span>{{ contarCategoria(c.idcategoria) }}</span>
+            <button *ngFor="let s of secciones" type="button"
+                [class.active]="!busqueda && categoriaActiva === s.key"
+                (click)="categoriaActiva = s.key; busqueda = ''">
+                {{ s.nombre }} <span>{{ s.count }}</span>
             </button>
         </div>
 
@@ -61,7 +61,7 @@
                 </div>
                 <div class="cm-dish__body">
                     <strong>{{ p.nombre }}</strong>
-                    <small>{{ p.categoriaNombre }}</small>
+                    <small>{{ p.grupoCarta || p.categoriaNombre }}</small>
                     <div class="cm-dish__foot">
                         <span class="cm-price">S/ {{ p.preciounitario | number: '1.2-2' }}</span>
                         <span *ngIf="!p.disponible_hoy" class="cm-tag cm-tag--off">Agotado hoy</span>

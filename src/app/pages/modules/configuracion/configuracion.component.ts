@@ -1,4 +1,6 @@
 import { Component } from '@angular/core';
+import { ToppingsComponent } from './toppings/toppings.component';
+import { ProductosComponent } from './productos/productos.component';
 import { PersonalComponent } from './personal/personal.component';
 import { ClientesComponent } from './clientes/clientes.component';
 import { VouchersComponent } from './vouchers/vouchers.component';
@@ -54,6 +56,8 @@ interface SeccionConfig {
 @Component({
     selector: 'app-configuracion',
     imports: [
+        ToppingsComponent,
+        ProductosComponent,
         PersonalComponent,
         ClientesComponent,
         VouchersComponent,
@@ -91,6 +95,8 @@ export class ConfiguracionComponent {
             clase: 'card-restaurante',
             perfiles: [PERFIL_ADMIN, PERFIL_CAJERO],
             modulos: [
+                { titulo: 'Productos y Menú', desc: 'Platos, precios, fotos, modelo 3D y categorías', icono: 'fa-solid fa-bowl-food', color: 'icon-amber', inline: 'productos', perfiles: [PERFIL_ADMIN] },
+                { titulo: 'Topping Platos', desc: 'Toppings y preferencias por plato', icono: 'fa-solid fa-flask', color: 'icon-teal', inline: 'toppings', perfiles: [PERFIL_ADMIN] },
                 { titulo: 'Ajustes de Impresoras', desc: 'Cocina (Bluetooth) y Caja (USB) en 1 clic', icono: 'fa-solid fa-print', color: 'icon-blue', inline: 'ajustes-impresion' },
                 { titulo: 'Directorio de Clientes', desc: 'Historial de clientes, teléfonos y delivery', icono: 'fa-solid fa-address-book', color: 'icon-green', inline: 'clientes' },
                 { titulo: 'Vouchers y Descuentos', desc: 'Vales de delivery y descuentos', icono: 'fa-solid fa-ticket', color: 'icon-purple', inline: 'vouchers' },

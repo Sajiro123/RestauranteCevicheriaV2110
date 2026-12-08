@@ -619,7 +619,7 @@ export class AuthService implements OnDestroy {
             }
             const menuData = data || [];
             localStorage.setItem('userMenuData', JSON.stringify(menuData));
-            localStorage.setItem('userMenuDataVersion', '3');
+            localStorage.setItem('userMenuDataVersion', '4');
             return menuData;
         } catch (error) {
             console.error('Error fetching menu data:', error);

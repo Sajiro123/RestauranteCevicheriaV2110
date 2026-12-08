@@ -19,6 +19,9 @@ export interface PlatoCarta {
     preciounitario: number;
     idcategoria: number;
     categoriaNombre: string;
+    idtipoproducto?: number | null;
+    grupoCartaKey?: string;
+    grupoCarta?: string;
     numero_carta?: number | null;
     imagen?: string | null;
     descripcion_carta?: string | null;
@@ -26,6 +29,12 @@ export interface PlatoCarta {
     mostrar_en_carta: boolean;
     disponible_hoy: boolean;
     popularidad?: number;
+}
+
+export interface SeccionCarta {
+    key: string;
+    nombre: string;
+    count: number;
 }
 
 export interface ItemSolicitudMesa {

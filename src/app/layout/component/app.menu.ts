@@ -18,7 +18,7 @@ interface SidebarSection {
 }
 
 /** Versión del caché del menú: súbela cuando cambien los menús/permisos para forzar recarga. */
-const MENU_CACHE_VERSION = '3';
+const MENU_CACHE_VERSION = '4';
 
 /**
  * Organización del sidebar por áreas de trabajo. Cada módulo (identificado por su ruta)
@@ -27,13 +27,14 @@ const MENU_CACHE_VERSION = '3';
 const SECTION_DEFS: Array<{ id: string; label: string; routes: string[] }> = [
     { id: 'atencion', label: 'Atención', routes: ['uikit/mesas', 'carta-menu'] },
     { id: 'caja', label: 'Caja y Ventas', routes: ['uikit/apertura', 'caja', 'uikit/reportes'] },
-    { id: 'gestion', label: 'Gestión', routes: ['inventario', 'asistencia', 'carta-qr'] },
+    { id: 'gestion', label: 'Gestión', routes: ['productos', 'inventario', 'asistencia', 'carta-qr'] },
     { id: 'sistema', label: 'Sistema', routes: ['uikit/configuration', 'uikit/configuracion', 'configuracion'] }
 ];
 
 const FALLBACK_ICONS: Record<string, string> = {
     'carta-menu': 'fa-solid fa-book-open',
     'carta-qr': 'pi pi-qrcode',
+    productos: 'fa-solid fa-bowl-food',
     inventario: 'pi pi-box'
 };
 
@@ -197,10 +198,11 @@ export class AppMenu implements OnInit {
             });
         }
 
-        // El Administrador siempre ve Carta, Carta QR e Inventario aunque falte el permiso en BD
+        // El Administrador siempre ve Carta, Productos, Carta QR e Inventario aunque falte el permiso en BD
         if (idperfil === 1) {
             const forced: Array<{ key: string; label: string }> = [
                 { key: 'carta-menu', label: 'Carta' },
+                { key: 'productos', label: 'Productos' },
                 { key: 'carta-qr', label: 'Carta QR y Buzón' },
                 { key: 'inventario', label: 'Inventario' }
             ];

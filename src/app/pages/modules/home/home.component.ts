@@ -25,13 +25,15 @@ import { SupabaseService } from '../../../services/supabase.service';
 import { EmpresaService, Empresa } from '../../service/empresa.service';
 import { ImpresoraService } from '../../service/impresora.service';
 import { CartaClienteService } from '../../service/carta-cliente.service';
+import { PagoDigitalNotificacion, PagoDigitalService } from '../../service/pago-digital.service';
 import { environment } from '../../../../environments/environment';
 import { PlanoMesasComponent } from './plano-mesas/plano-mesas.component';
+import { NotificacionesPagosComponent, PedidoAbiertoResumen } from './notificaciones-pagos/notificaciones-pagos.component';
 
 @Component({
     selector: 'app-home',
     // Remove duplicate imports that are already in ImportsModule
-    imports: [CommonModule, ImportsModule, FormsModule, PlanoMesasComponent],
+    imports: [CommonModule, ImportsModule, FormsModule, PlanoMesasComponent, NotificacionesPagosComponent],
     providers: [MessageService, ConfirmationService],
     templateUrl: './home.component.html',
     styleUrl: './home.component.scss'
@@ -57,6 +59,9 @@ export class HomeComponent {
     private pedidoWhatsAppSub: Subscription | undefined;
     private seleccionarEImprimirSub: Subscription | undefined;
     private solicitudQrAceptadaSub: Subscription | undefined;
+    private pagosDigitalesSub: Subscription | undefined;
+    pagosDigitalesPendientes: PagoDigitalNotificacion[] = [];
+    pagosDigitalesVinculadosIds: number[] = [];
     private pedidosRealtimeChannel: any = null;
     private pedidosSyncInFlight: Promise<void> | null = null;
     private realtimeDebounceTimer: any = null;
@@ -153,6 +158,7 @@ export class HomeComponent {
     activeTabIndex: number = 0;
     highlightToolbar: boolean = false;
     isDeliveryCollapsed: boolean = false;
+    rightSidebarTab: 'pagos' | 'delivery' = 'pagos';
 
     // Catálogo en memoria y accesos rápidos de 1 toque (ordenados por ventas reales)
     catalogoPlatos: any[] = [];
@@ -307,7 +313,8 @@ export class HomeComponent {
         private supabaseService: SupabaseService,
         private empresaService: EmpresaService,
         private impresoraService: ImpresoraService,
-        private cartaClienteService: CartaClienteService
+        private cartaClienteService: CartaClienteService,
+        private pagoDigitalService: PagoDigitalService
     ) {
         this.voucherForm = this.fb.group({
             descripcion: ['Vale de delivery'],
@@ -447,6 +454,30 @@ export class HomeComponent {
 
         // Iniciar sincronización en tiempo real para todos los pedidos de salón y delivery
         this.iniciarRealtimePedidos();
+
+        // Sincronizar pagos digitales entrantes (Interbank Negocios / Yape / Plin) en Mesas y Cobrar Pedido
+        this.pagosDigitalesSub = this.pagoDigitalService.pagosPendientes$.subscribe((lista) => {
+            this.pagosDigitalesPendientes = lista;
+            this.cd.detectChanges();
+        });
+
+        try {
+            const savedTab = localStorage.getItem('right_sidebar_tab');
+            if (savedTab === 'pagos' || savedTab === 'delivery') {
+                this.rightSidebarTab = savedTab;
+            }
+            const savedCollapsed = localStorage.getItem('right_sidebar_collapsed');
+            if (savedCollapsed !== null) {
+                this.isDeliveryCollapsed = savedCollapsed === 'true';
+            }
+        } catch {}
+    }
+
+    setRightSidebarTab(tab: 'pagos' | 'delivery'): void {
+        this.rightSidebarTab = tab;
+        try {
+            localStorage.setItem('right_sidebar_tab', tab);
+        } catch {}
     }
 
     ngOnDestroy(): void {
@@ -480,6 +511,9 @@ export class HomeComponent {
         }
         if (this.solicitudQrAceptadaSub) {
             this.solicitudQrAceptadaSub.unsubscribe();
+        }
+        if (this.pagosDigitalesSub) {
+            this.pagosDigitalesSub.unsubscribe();
         }
         if (this.pedidosRealtimeChannel) {
             try {
@@ -629,13 +663,23 @@ export class HomeComponent {
 
     hideDialog() {
         this.Cobrar_Dialog = false;
+        this.pagosDigitalesVinculadosIds = [];
     }
 
     CobrarPedido(NuevoPedido: any) {
         const total_ingresado = Number(this.Pedido_cobrar.yape || 0) + Number(this.Pedido_cobrar.visa || 0) + Number(this.Pedido_cobrar.plin || 0) + Number(this.Pedido_cobrar.efectivo || 0);
         this.Pedido_cobrar.idpedido = NuevoPedido.idpedido;
+        const pagosVinculados = [...this.pagosDigitalesVinculadosIds];
+        const mesaNumeroCobro = String(this.mesaSeleccionada?.numero ?? NuevoPedido.mesa ?? '');
+        const pedidoIdCobro = Number(this.Pedido_cobrar.idpedido || 0);
+
         if (total_ingresado == NuevoPedido.total) {
             this.PedidoService.CobrarPedido(this.Pedido_cobrar).subscribe((response) => {
+                if (pagosVinculados.length > 0 && pedidoIdCobro > 0) {
+                    const usuarioActual = this.authService.getCurrentUser()?.nombre || 'Caja';
+                    this.pagoDigitalService.asignarPagosAPedido(pagosVinculados, pedidoIdCobro, mesaNumeroCobro, usuarioActual);
+                }
+                this.pagosDigitalesVinculadosIds = [];
                 this.notificarCambioPedidosGlobal(NuevoPedido.mesa);
                 this.LimpiarNuevoPedido();
                 this.cargarMesas();
@@ -661,6 +705,8 @@ export class HomeComponent {
     CobrarDialog(mesa: Mesa, NuevoPedido: NuevoPedido): void {
         var total = 0;
 
+        this.pagosDigitalesVinculadosIds = [];
+        this.pagoDigitalService.cargarPagosHoy(false);
         this.Cobrar_Dialog = true;
         if (mesa.numero == '0') {
             var status_array = this.Pedidos.filter((p) => p.idpedido === NuevoPedido.idpedido);
@@ -1337,6 +1383,9 @@ export class HomeComponent {
     }
     toggleDeliveryCollapse() {
         this.isDeliveryCollapsed = !this.isDeliveryCollapsed;
+        try {
+            localStorage.setItem('right_sidebar_collapsed', String(this.isDeliveryCollapsed));
+        } catch {}
     }
     incrementnewPedido(product: NuevoPedidodetalle) {
         product.cantidad++;
@@ -2033,7 +2082,8 @@ export class HomeComponent {
     }
 
     pagarTodo(metodo: 'efectivo' | 'visa' | 'yape' | 'plin') {
-        // Reiniciar todos
+        // Reiniciar todos y limpiar pagos digitales vinculados manualmente
+        this.pagosDigitalesVinculadosIds = [];
         this.Pedido_cobrar.efectivo = 0;
         this.Pedido_cobrar.visa = 0;
         this.Pedido_cobrar.yape = 0;
@@ -2050,6 +2100,82 @@ export class HomeComponent {
     get diferenciaCobro(): number {
         const total = Number(this.Pedido_cobrar?.total) || 0;
         return +(this.totalCobradoIngresado - total).toFixed(2);
+    }
+
+    get pedidosAbiertosResumen(): PedidoAbiertoResumen[] {
+        return (this.Pedidos || [])
+            .filter((p: any) => p && (p.estado == 1 || p.estado === true))
+            .map((p: any) => ({
+                idpedido: Number(p.idpedido),
+                mesa: String(p.mesa ?? '0').trim(),
+                cliente: p.cliente || '',
+                total: Number(this.getTotalPedidoItem(p)) || Number(p.total) || 0
+            }));
+    }
+
+    onAbrirCobroDesdeNotificacion(ev: { pago: PagoDigitalNotificacion; pedido: PedidoAbiertoResumen }): void {
+        const { pago, pedido } = ev;
+        const mesaNum = String(pedido.mesa ?? '0').trim();
+        let mesaObj: Mesa | undefined = this.mesas.find((m) => String(m.numero).trim() === mesaNum);
+        if (!mesaObj) {
+            mesaObj = { numero: mesaNum, estado: '1', pedidos: [] } as Mesa;
+        }
+        const pedidoMatch = (this.Pedidos || []).find((p: any) => Number(p.idpedido) === Number(pedido.idpedido));
+        const nuevoPedArg = {
+            ...this.NuevoPedido,
+            idpedido: pedidoMatch ? pedidoMatch.idpedido : pedido.idpedido
+        };
+
+        this.CobrarDialog(mesaObj, nuevoPedArg);
+        this.toggleVincularPagoDigital(pago);
+    }
+
+    estaPagoDigitalVinculado(pagoId: number): boolean {
+        return this.pagosDigitalesVinculadosIds.includes(pagoId);
+    }
+
+    toggleVincularPagoDigital(pago: PagoDigitalNotificacion): void {
+        const existe = this.pagosDigitalesVinculadosIds.includes(pago.id);
+        if (existe) {
+            this.pagosDigitalesVinculadosIds = this.pagosDigitalesVinculadosIds.filter((id) => id !== pago.id);
+        } else {
+            this.pagosDigitalesVinculadosIds = [...this.pagosDigitalesVinculadosIds, pago.id];
+        }
+
+        // Recalcular Yape y Plin únicamente a partir de las notificaciones reales vinculadas
+        let sumaYape = 0;
+        let sumaPlin = 0;
+        for (const id of this.pagosDigitalesVinculadosIds) {
+            const p = this.pagosDigitalesPendientes.find((item) => item.id === id);
+            if (!p) continue;
+            const campo = this.pagoDigitalService.obtenerCampoCobroPedido(p.metodo);
+            if (campo === 'plin') {
+                sumaPlin += Number(p.monto) || 0;
+            } else {
+                sumaYape += Number(p.monto) || 0;
+            }
+        }
+
+        this.Pedido_cobrar.yape = +sumaYape.toFixed(2);
+        this.Pedido_cobrar.plin = +sumaPlin.toFixed(2);
+    }
+
+    formatearHoraPagoDigital(iso?: string): string {
+        if (!iso) return '';
+        try {
+            return new Date(iso).toLocaleTimeString('es-PE', {
+                timeZone: 'America/Lima',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: false
+            });
+        } catch {
+            return '';
+        }
+    }
+
+    refrescarPagosDigitalesEnCobro(): void {
+        this.pagoDigitalService.cargarPagosHoy(false);
     }
 
     // Helper method to get mozo name for a mesa

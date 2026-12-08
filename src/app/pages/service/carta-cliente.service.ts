@@ -5,6 +5,7 @@ import {
     ItemSolicitudMesa,
     MesaQrInfo,
     PlatoCarta,
+    SeccionCarta,
     SolicitudPedidoMesa,
     SugerenciaBuzon
 } from '../../model/CartaCliente';
@@ -337,6 +338,7 @@ export class CartaClienteService {
     async obtenerCatalogoCartaPublica(): Promise<{
         platos: PlatoCarta[];
         categorias: Array<{ idcategoria: number; nombre: string }>;
+        secciones: SeccionCarta[];
         toppings: Array<{ idtoppings: number; nombre: string }>;
     }> {
         const [prodRes, catRes, freqRes, topRes] = await Promise.all([
@@ -344,8 +346,6 @@ export class CartaClienteService {
                 .from('producto')
                 .select('*, categoria:idcategoria(nombre)')
                 .is('deleted', null)
-                .not('preciounitario', 'is', null)
-                .gt('preciounitario', 0)
                 .order('numero_carta', { ascending: true, nullsFirst: false }),
             this.supabaseService.client.from('categoria').select('idcategoria, nombre').is('deleted', null).order('idcategoria', { ascending: true }),
             this.supabaseService.getFrecuenciaProductos(900).catch(() => ({} as Record<number, number>)),
@@ -353,41 +353,150 @@ export class CartaClienteService {
         ]);
 
         const freqMap: Record<number, number> = freqRes || {};
-        const rawProductos = prodRes.data || [];
+        const allRows = prodRes.data || [];
 
-        const platos: PlatoCarta[] = rawProductos
+        // Filas padre sin precio (idtipoproducto) ej: 11 Ceviche, 30 Chaufas, 44 Sudados, 50 Parihuelas...
+        const padresMap = new Map<number, string>();
+        for (const r of allRows) {
+            if (!r.preciounitario || Number(r.preciounitario) <= 0) {
+                padresMap.set(Number(r.idproducto), String(r.nombre || '').trim());
+            }
+        }
+
+        const platos: PlatoCarta[] = allRows
             .filter((p: any) => {
                 const nomLower = String(p.nombre || '').trim().toLowerCase();
                 if (p.mostrar_en_carta === false) return false;
                 if (p.mostrar_en_carta === undefined && this.INTERNAL_HIDDEN_NAMES.has(nomLower)) return false;
                 return Number(p.preciounitario) > 0;
             })
-            .map((p: any) => ({
-                idproducto: Number(p.idproducto),
-                nombre: String(p.nombre || '').trim(),
-                preciounitario: Number(p.preciounitario) || 0,
-                idcategoria: Number(p.idcategoria) || 0,
-                categoriaNombre: p.categoria?.nombre || 'Carta',
-                numero_carta: p.numero_carta != null ? Number(p.numero_carta) : null,
-                imagen: this.normalizarUrlImagen(p.imagen),
-                descripcion_carta: p.descripcion_carta || null,
-                modelo_3d_url: typeof p.modelo_3d_url === 'string' && p.modelo_3d_url.trim() ? p.modelo_3d_url.trim() : null,
-                mostrar_en_carta: p.mostrar_en_carta !== false,
-                disponible_hoy: p.disponible_hoy !== false,
-                popularidad: freqMap[Number(p.idproducto)] || 0
-            }));
+            .map((p: any) => {
+                const idCat = Number(p.idcategoria) || 0;
+                const catNom = p.categoria?.nombre || 'Carta';
+                const idTipo = p.idtipoproducto != null ? Number(p.idtipoproducto) : null;
+                const grupo = this.resolverSeccionCarta(String(p.nombre || ''), idCat, catNom, idTipo, padresMap);
+
+                return {
+                    idproducto: Number(p.idproducto),
+                    nombre: String(p.nombre || '').trim(),
+                    preciounitario: Number(p.preciounitario) || 0,
+                    idcategoria: idCat,
+                    categoriaNombre: catNom,
+                    idtipoproducto: idTipo,
+                    grupoCartaKey: grupo.key,
+                    grupoCarta: grupo.nombre,
+                    numero_carta: p.numero_carta != null ? Number(p.numero_carta) : null,
+                    imagen: this.normalizarUrlImagen(p.imagen),
+                    descripcion_carta: p.descripcion_carta || null,
+                    modelo_3d_url: typeof p.modelo_3d_url === 'string' && p.modelo_3d_url.trim() ? p.modelo_3d_url.trim() : null,
+                    mostrar_en_carta: p.mostrar_en_carta !== false,
+                    disponible_hoy: p.disponible_hoy !== false,
+                    popularidad: freqMap[Number(p.idproducto)] || 0
+                };
+            });
 
         const catIdsConPlatos = new Set(platos.map((p) => p.idcategoria));
         const categorias = (catRes.data || [])
             .map((c: any) => ({ idcategoria: Number(c.idcategoria), nombre: String(c.nombre || '').trim() }))
             .filter((c: any) => catIdsConPlatos.has(c.idcategoria));
 
+        const secciones = this.construirSeccionesOrdenadas(platos);
+
         const toppings = (topRes.data || []).map((t: any) => ({
             idtoppings: Number(t.idtoppings),
             nombre: String(t.nombre || '').trim()
         }));
 
-        return { platos, categorias, toppings };
+        return { platos, categorias, secciones, toppings };
+    }
+
+    private resolverSeccionCarta(
+        nombre: string,
+        idcategoria: number,
+        categoriaNombre: string,
+        idtipoproducto: number | null,
+        padresMap: Map<number, string>
+    ): { key: string; nombre: string } {
+        const nom = nombre
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '');
+
+        if (idcategoria === 8) return { key: 'promociones', nombre: 'Promociones' };
+        if (idcategoria === 1) return { key: 'duos', nombre: 'Dúos' };
+        if (idcategoria === 3) return { key: 'trios', nombre: 'Tríos' };
+        if (idcategoria === 5) return { key: 'bebidas', nombre: 'Bebidas' };
+        if (idcategoria === 7) return { key: 'porciones', nombre: 'Porciones' };
+        if (idcategoria === 4 || idtipoproducto === 59) return { key: 'piqueos', nombre: 'Piqueos' };
+
+        if (idtipoproducto === 11 || idtipoproducto === 17 || (idcategoria === 2 && /(ceviche|tiradito)/.test(nom) && !nom.includes('menu'))) {
+            return { key: 'ceviches', nombre: 'Ceviches y Tiraditos' };
+        }
+        if (idtipoproducto === 30 || idtipoproducto === 35 || (idcategoria === 2 && /(chaufa|arroz)/.test(nom) && !nom.includes('menu'))) {
+            return { key: 'chaufas_arroces', nombre: 'Chaufas y Arroces' };
+        }
+        if (idtipoproducto === 27 || (idcategoria === 2 && nom.includes('jalea'))) {
+            return { key: 'jaleas', nombre: 'Jaleas' };
+        }
+        if (idtipoproducto === 21 || (idcategoria === 2 && nom.includes('chicharron') && !nom.includes('menu'))) {
+            return { key: 'chicharrones', nombre: 'Chicharrones' };
+        }
+        if (idtipoproducto === 44 || /(sudado|dieta de pescado)/.test(nom)) {
+            return { key: 'sudados', nombre: 'Sudados' };
+        }
+        if (idtipoproducto === 50 || nom.includes('parihuela')) {
+            return { key: 'parihuelas', nombre: 'Parihuelas' };
+        }
+        if (idtipoproducto === 56 || nom.includes('chupe')) {
+            return { key: 'chupes', nombre: 'Chupes' };
+        }
+        if (idtipoproducto === 39 || (idcategoria === 2 && /(filete|cabrilla|trucha|picante|menu)/.test(nom))) {
+            return { key: 'filetes_menus', nombre: 'Filetes y Menús' };
+        }
+
+        if (idtipoproducto && padresMap.has(idtipoproducto)) {
+            return { key: `tipo-${idtipoproducto}`, nombre: padresMap.get(idtipoproducto)! };
+        }
+
+        return { key: `cat-${idcategoria}`, nombre: categoriaNombre || 'Carta' };
+    }
+
+    private construirSeccionesOrdenadas(platos: PlatoCarta[]): SeccionCarta[] {
+        const order = [
+            'promociones',
+            'ceviches',
+            'piqueos',
+            'chaufas_arroces',
+            'jaleas',
+            'chicharrones',
+            'sudados',
+            'parihuelas',
+            'chupes',
+            'filetes_menus',
+            'duos',
+            'trios',
+            'bebidas',
+            'porciones'
+        ];
+        const map = new Map<string, SeccionCarta>();
+        for (const p of platos) {
+            const key = p.grupoCartaKey || `cat-${p.idcategoria}`;
+            const nombre = p.grupoCarta || p.categoriaNombre;
+            const prev = map.get(key);
+            if (prev) {
+                prev.count += 1;
+            } else {
+                map.set(key, { key, nombre, count: 1 });
+            }
+        }
+        return Array.from(map.values()).sort((a, b) => {
+            const ia = order.indexOf(a.key);
+            const ib = order.indexOf(b.key);
+            if (ia !== -1 && ib !== -1) return ia - ib;
+            if (ia !== -1) return -1;
+            if (ib !== -1) return 1;
+            return a.nombre.localeCompare(b.nombre);
+        });
     }
 
     // ─── Subida y Compresión de Imágenes / Modelos 3D ───────────────────────────
@@ -587,9 +696,9 @@ export class CartaClienteService {
     async validarMesaDesdeQr(
         numeroMesa: string | null,
         codigoQr: string | null
-    ): Promise<{ valida: boolean; mesa?: MesaQrInfo; motivo?: string }> {
+    ): Promise<{ valida: boolean; esDelivery?: boolean; mesa?: MesaQrInfo; motivo?: string }> {
         if (!numeroMesa || !String(numeroMesa).trim()) {
-            return { valida: false, motivo: 'Escanea el código QR ubicado en tu mesa para poder enviar tu pedido.' };
+            return { valida: false, esDelivery: true };
         }
 
         const mesas = await this.obtenerMesasConQr();
@@ -765,7 +874,12 @@ export class CartaClienteService {
             }
 
             const fechaPeru = await this.supabaseService.getFechaPeruHoy();
-            const numMesa = String(solicitud.numero_mesa).trim();
+            const rawMesa = String(solicitud.numero_mesa || '').trim();
+            const esDelivery =
+                rawMesa === '0' ||
+                rawMesa.toUpperCase() === 'DELIVERY' ||
+                String(solicitud.piso || '').toLowerCase() === 'delivery';
+            const numMesa = esDelivery ? '0' : rawMesa;
 
             const nuevosDetalles = (solicitud.items || []).map((it: ItemSolicitudMesa) => {
                 const topStr =
@@ -780,7 +894,7 @@ export class CartaClienteService {
                     cantidad: Number(it.cantidad) || 1,
                     preciounitario: Number(it.preciounitario) || 0,
                     total: (Number(it.cantidad) || 1) * (Number(it.preciounitario) || 0),
-                    lugarpedido: it.para_llevar ? '1' : '0',
+                    lugarpedido: esDelivery || it.para_llevar ? '1' : '0',
                     comentario: it.nota || '',
                     descripcion: it.nota || '',
                     idtoppings: it.toppings || [],
@@ -790,7 +904,8 @@ export class CartaClienteService {
             });
 
             const notaExtraCliente = [
-                solicitud.nombre_cliente ? `Cliente QR: ${solicitud.nombre_cliente}` : '',
+                esDelivery ? 'Delivery Carta Web' : '',
+                solicitud.nombre_cliente ? (esDelivery ? `Cliente: ${solicitud.nombre_cliente}` : `Cliente QR: ${solicitud.nombre_cliente}`) : '',
                 solicitud.comentario || '',
                 ...(solicitud.items || [])
                     .filter((i) => i.nota && i.nota.trim())
@@ -799,12 +914,15 @@ export class CartaClienteService {
                 .filter(Boolean)
                 .join(' | ');
 
-            // 2. Revisar si la mesa ya tiene pedido abierto hoy
-            const pedidosRes = await this.supabaseService.getPedidosHoy();
-            const pedidosActivos = pedidosRes?.data || [];
-            const pedidoExistente = pedidosActivos.find(
-                (p: any) => String(p.mesa).trim() === numMesa && (p.estado == 1 || p.estado === true)
-            );
+            // 2. En mesa física: si ya tiene pedido abierto hoy, anexar. En Delivery: siempre crear pedido independiente.
+            let pedidoExistente: any = null;
+            if (!esDelivery) {
+                const pedidosRes = await this.supabaseService.getPedidosHoy();
+                const pedidosActivos = pedidosRes?.data || [];
+                pedidoExistente = pedidosActivos.find(
+                    (p: any) => String(p.mesa).trim() === numMesa && (p.estado == 1 || p.estado === true)
+                );
+            }
 
             let idpedidoGenerado = 0;
             let anexado = false;
@@ -860,9 +978,9 @@ export class CartaClienteService {
                 const nuevoPedido = {
                     idpedido: 0,
                     mesa: numMesa,
-                    delivery: 0,
+                    delivery: esDelivery ? 1 : 0,
                     idmozo: idmozo || 1,
-                    cliente: solicitud.nombre_cliente || '',
+                    cliente: solicitud.nombre_cliente || (esDelivery ? 'Cliente Delivery' : ''),
                     comentario: notaExtraCliente,
                     descuento: 0,
                     fecha: fechaPeru,

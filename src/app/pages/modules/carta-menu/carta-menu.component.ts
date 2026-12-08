@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import { PlatoCarta } from '../../../model/CartaCliente';
+import { PlatoCarta, SeccionCarta } from '../../../model/CartaCliente';
 import { CartaClienteService } from '../../service/carta-cliente.service';
 import { ProductosComponent } from '../configuracion/productos/productos.component';
 import { ToppingsComponent } from '../configuracion/toppings/toppings.component';
@@ -22,8 +22,8 @@ export class CartaMenuComponent implements OnInit {
 
     cargando = true;
     platos: PlatoCarta[] = [];
-    categorias: Array<{ idcategoria: number; nombre: string }> = [];
-    categoriaActiva: 'todos' | number = 'todos';
+    secciones: SeccionCarta[] = [];
+    categoriaActiva: string = 'todos';
     busqueda = '';
     platoExpandido: PlatoCarta | null = null;
 
@@ -51,7 +51,7 @@ export class CartaMenuComponent implements OnInit {
         try {
             const cat = await this.cartaService.obtenerCatalogoCartaPublica();
             this.platos = cat.platos;
-            this.categorias = cat.categorias;
+            this.secciones = cat.secciones;
         } catch (err) {
             console.error('[CartaMenu] Error cargando carta:', err);
         } finally {
@@ -82,18 +82,14 @@ export class CartaMenuComponent implements OnInit {
             return lista.filter(
                 (p) =>
                     this.normalizar(p.nombre).includes(q) ||
-                    this.normalizar(p.categoriaNombre).includes(q) ||
+                    this.normalizar(p.grupoCarta || p.categoriaNombre).includes(q) ||
                     String(p.numero_carta || '').includes(q)
             );
         }
         if (this.categoriaActiva !== 'todos') {
-            lista = lista.filter((p) => p.idcategoria === this.categoriaActiva);
+            lista = lista.filter((p) => (p.grupoCartaKey || `cat-${p.idcategoria}`) === this.categoriaActiva);
         }
         return lista;
-    }
-
-    contarCategoria(id: number): number {
-        return this.platos.filter((p) => p.idcategoria === id).length;
     }
 
     abrirCartaPublica(): void {
