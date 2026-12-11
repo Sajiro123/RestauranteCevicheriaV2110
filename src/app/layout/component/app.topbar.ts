@@ -8,6 +8,8 @@ import { AuthService, User } from '../../services/auth.service';
 import { LayoutService } from '../service/layout.service';
 import { EmpresaService } from '../../pages/service/empresa.service';
 import { ImportsModule } from '../../pages/imports';
+import { TareaService, ResumenTareas } from '../../pages/service/tarea.service';
+import { Observable } from 'rxjs';
 
 @Component({
     selector: 'app-topbar',
@@ -45,6 +47,24 @@ import { ImportsModule } from '../../pages/imports';
             </div>
 
             <div class="flex items-center gap-4 ml-4">
+                <button
+                    *ngIf="tareasAcceso"
+                    type="button"
+                    routerLink="/tareas"
+                    class="layout-topbar-action relative"
+                    [attr.aria-label]="etiquetaTareas(resumenTareas$ | async)"
+                    [title]="etiquetaTareas(resumenTareas$ | async)"
+                >
+                    <i class="pi pi-bell"></i>
+                    <ng-container *ngIf="resumenTareas$ | async as r">
+                        <span
+                            *ngIf="r.vencidas + r.hoy > 0"
+                            class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black leading-none flex items-center justify-center text-white tabular-nums"
+                            [ngClass]="r.vencidas > 0 ? 'bg-red-500' : 'bg-amber-500'"
+                            >{{ r.vencidas + r.hoy }}</span
+                        >
+                    </ng-container>
+                </button>
                 <div class="flex items-center gap-2" *ngIf="currentUser">
                     <i class="pi pi-user text-primary"></i>
                     <span class="text-surface-900 dark:text-surface-0 font-medium">{{ userRole }}</span>
@@ -81,6 +101,16 @@ export class AppTopbar implements OnInit {
     showProfileButton: boolean = false;
     empresaLogo: string = 'assets/img/logo.png';
     empresaNombre: string = 'Sistema';
+    tareasAcceso = false;
+    resumenTareas$!: Observable<ResumenTareas>;
+
+    etiquetaTareas(r: { vencidas: number; hoy: number } | null): string {
+        if (!r || r.vencidas + r.hoy === 0) return 'Tareas y recordatorios';
+        const partes: string[] = [];
+        if (r.vencidas > 0) partes.push(`${r.vencidas} vencida(s)`);
+        if (r.hoy > 0) partes.push(`${r.hoy} para hoy`);
+        return `Tareas: ${partes.join(' y ')}`;
+    }
 
     get userRole(): string {
         try {
@@ -97,11 +127,14 @@ export class AppTopbar implements OnInit {
     constructor(
         public layoutService: LayoutService,
         private authService: AuthService,
-        private empresaService: EmpresaService
+        private empresaService: EmpresaService,
+        private tareaService: TareaService
     ) {
         // Get current user perfil
         const idperfil = JSON.parse(localStorage.getItem('currentUser') || '{}').idperfil || 0;
         this.showProfileButton = idperfil === 1;
+        this.tareasAcceso = this.tareaService.tieneAcceso();
+        this.resumenTareas$ = this.tareaService.resumen$;
     }
 
     async ngOnInit() {

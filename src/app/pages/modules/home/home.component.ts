@@ -458,6 +458,14 @@ export class HomeComponent {
         // Sincronizar pagos digitales entrantes (Interbank Negocios / Yape / Plin) en Mesas y Cobrar Pedido
         this.pagosDigitalesSub = this.pagoDigitalService.pagosPendientes$.subscribe((lista) => {
             this.pagosDigitalesPendientes = lista;
+            if (this.pagosDigitalesVinculadosIds.length > 0) {
+                const pendientesSet = new Set(lista.map((p) => p.id));
+                const filtrados = this.pagosDigitalesVinculadosIds.filter((id) => pendientesSet.has(id));
+                if (filtrados.length !== this.pagosDigitalesVinculadosIds.length) {
+                    this.pagosDigitalesVinculadosIds = filtrados;
+                    this.recalcularMontosPagosDigitales();
+                }
+            }
             this.cd.detectChanges();
         });
 
@@ -2142,6 +2150,11 @@ export class HomeComponent {
             this.pagosDigitalesVinculadosIds = [...this.pagosDigitalesVinculadosIds, pago.id];
         }
 
+        this.recalcularMontosPagosDigitales();
+    }
+
+    private recalcularMontosPagosDigitales(): void {
+        if (!this.Pedido_cobrar) return;
         // Recalcular Yape y Plin únicamente a partir de las notificaciones reales vinculadas
         let sumaYape = 0;
         let sumaPlin = 0;

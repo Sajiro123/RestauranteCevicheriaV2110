@@ -35,7 +35,6 @@ export class AuthService implements OnDestroy {
     public isAuthenticated$ = this.isAuthenticatedSubject.asObservable();
 
     private readonly SESSION_DURATION_MS = 24 * 60 * 60 * 1000; // 24 horas
-    private readonly MASTER_SESSION_TABLE = 'sesion_usuario_master';
 
     /** Razón del cierre de sesión forzado (para mostrar mensaje en login) */
     public sessionClosedReason: string | null = null;
@@ -46,7 +45,6 @@ export class AuthService implements OnDestroy {
     private sessionPollingSub: Subscription | null = null;
     private activeSessionToken: string | null = null;
     private activeSessionKey: string | null = null;
-    private masterSessionTableUnavailable = false;
     private sessionCheckInFlight = false;
     private lastMasterValidateAt = 0;
     private readonly onWindowFocusOrVisible = () => {
@@ -124,9 +122,9 @@ export class AuthService implements OnDestroy {
                 this.watchSessionToken(user, parsed.sessionToken, false);
             }
 
-            // Verificar inmediatamente en segundo plano si el usuario o negocio siguen activos
+            // Verificar inmediatamente en segundo plano si el negocio sigue activo en SaaS Master
             if (parsed.idusuario) {
-                this.verifyUserAndTenantActive(parsed.idusuario);
+                this.verifyTenantActive();
             }
         } catch (err) {
             console.error('Error parsing stored user:', err);
@@ -135,47 +133,11 @@ export class AuthService implements OnDestroy {
     }
 
     /**
-     * Kill-Switch: Verifica si el usuario o la membresía del restaurante han sido suspendidos
+     * Kill-Switch: Verifica en SaaS Master si la membresía del restaurante ha sido suspendida.
+     * El estado del usuario y su sesión única se validan en SaaS Master (/api/v1/auth/validate).
      */
-    private async verifyUserAndTenantActive(idusuario: number | string) {
+    private async verifyTenantActive() {
         try {
-            // 1. Verificar estado del usuario en la BD de Supabase
-            // Si idusuario es numérico, consultar por idusuario; si es UUID de SaaS Master, consultar por username
-            const isNumeric = typeof idusuario === 'number' || (!isNaN(Number(idusuario)) && !String(idusuario).includes('-'));
-            if (isNumeric) {
-                const numericId = Number(idusuario);
-                const { data: dbUser, error } = await this.supabaseService.client
-                    .from('usuario')
-                    .select('estado')
-                    .eq('idusuario', numericId)
-                    .maybeSingle();
-
-                if (!error && dbUser && (dbUser.estado === '0' || dbUser.estado === 0)) {
-                    console.warn('[Auth] Kill-Switch: Usuario detectado como inactivo/suspendido.');
-                    this.sessionClosedReason = 'Tu cuenta o membresía ha sido suspendida por administración.';
-                    this.logout(true);
-                    return;
-                }
-            } else {
-                const currentU = this.getCurrentUser();
-                if (currentU?.username) {
-                    // Para usuarios autenticados vía SaaS Master con UUID
-                    const { data: dbUser, error } = await this.supabaseService.client
-                        .from('usuario')
-                        .select('estado')
-                        .eq('username', currentU.username)
-                        .maybeSingle();
-
-                    if (!error && dbUser && (dbUser.estado === '0' || dbUser.estado === 0)) {
-                        console.warn('[Auth] Kill-Switch: Usuario detectado como inactivo/suspendido.');
-                        this.sessionClosedReason = 'Tu cuenta o membresía ha sido suspendida por administración.';
-                        this.logout(true);
-                        return;
-                    }
-                }
-            }
-
-            // 2. Verificar estado del Negocio (Tenant) en SaaS Master
             const subdominio = localStorage.getItem('subdominio') || environment.defaultSubdomain;
             if (subdominio) {
                 const tenant = await this.saasMasterService.getTenantBySubdomain(subdominio);
@@ -187,7 +149,7 @@ export class AuthService implements OnDestroy {
                 }
             }
         } catch (err) {
-            console.warn('[Auth] Verificación periódica de estado en background completada:', err);
+            console.warn('[Auth] Verificación de estado del negocio en SaaS Master completada:', err);
         }
     }
 
@@ -206,12 +168,6 @@ export class AuthService implements OnDestroy {
             return String(user).trim().toLowerCase();
         }
         return String(user.idusuario || user.email || user.username || '').trim().toLowerCase();
-    }
-
-    private isTableMissingError(error: any): boolean {
-        const msg = String(error?.message || '').toLowerCase();
-        const code = String(error?.code || '');
-        return error?.status === 404 || code === 'PGRST205' || code === '42P01' || msg.includes('could not find the table') || msg.includes('does not exist');
     }
 
     private expulsarSesionActual(motivo: string, preserveNewerLocalStorage: boolean = false): void {
@@ -242,53 +198,6 @@ export class AuthService implements OnDestroy {
         });
     }
 
-    /**
-     * Registra en Supabase el token único de la sesión recién iniciada desde SaaS Master
-     * para que cualquier otro dispositivo con el mismo usuario sea expulsado al instante.
-     */
-    private async registrarSesionActivaEnServidor(user: User, sessionToken: string): Promise<void> {
-        const sessionKey = this.getSessionKey(user);
-        if (!sessionKey) return;
-
-        // 1. Guardar en tabla dedicada para usuarios SaaS Master (UUID / email)
-        if (!this.masterSessionTableUnavailable) {
-            try {
-                const { error } = await this.supabaseService.client.from(this.MASTER_SESSION_TABLE).upsert(
-                    {
-                        usuario_id: sessionKey,
-                        email: user.email || null,
-                        username: user.username || null,
-                        tenant_id: user.tenantId || null,
-                        session_token: sessionToken,
-                        updated_at: new Date().toISOString()
-                    },
-                    { onConflict: 'usuario_id' }
-                );
-                if (error) {
-                    if (this.isTableMissingError(error)) {
-                        this.masterSessionTableUnavailable = true;
-                    } else {
-                        console.warn('[Auth] No se pudo registrar sesion_usuario_master:', error.message);
-                    }
-                }
-            } catch (err) {
-                console.warn('[Auth] Error registrando sesion_usuario_master:', err);
-            }
-        }
-
-        // 2. Sincronizar también en tabla local usuario (por idusuario numérico o username coincidente)
-        try {
-            const isNumeric = typeof user.idusuario === 'number' || (!isNaN(Number(user.idusuario)) && !String(user.idusuario).includes('-'));
-            if (isNumeric) {
-                await this.supabaseService.client.from('usuario').update({ session_token: sessionToken }).eq('idusuario', Number(user.idusuario));
-            } else if (user.username) {
-                await this.supabaseService.client.from('usuario').update({ session_token: sessionToken }).ilike('username', user.username);
-            }
-        } catch (err) {
-            console.warn('[Auth] Error sincronizando session_token en usuario:', err);
-        }
-    }
-
     private async verificarSesionUnicaAhora(): Promise<void> {
         const user = this.getCurrentUser();
         const myToken = this.activeSessionToken;
@@ -297,45 +206,7 @@ export class AuthService implements OnDestroy {
 
         this.sessionCheckInFlight = true;
         try {
-            // 1. Verificar en tabla de sesiones SaaS Master
-            if (!this.masterSessionTableUnavailable) {
-                const { data, error } = await this.supabaseService.client
-                    .from(this.MASTER_SESSION_TABLE)
-                    .select('session_token')
-                    .eq('usuario_id', sessionKey)
-                    .maybeSingle();
-
-                if (error && this.isTableMissingError(error)) {
-                    this.masterSessionTableUnavailable = true;
-                } else if (!error && data?.session_token && data.session_token !== myToken) {
-                    console.warn('[Auth] Sesión desplazada detectada en sesion_usuario_master.');
-                    this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
-                    return;
-                }
-            }
-
-            // 2. Verificar también en tabla usuario si existe coincidencia (por idusuario o username)
-            const isNumeric = typeof user.idusuario === 'number' || (!isNaN(Number(user.idusuario)) && !String(user.idusuario).includes('-'));
-            const query = this.supabaseService.client.from('usuario').select('session_token, estado');
-            const { data: dbUser, error: userErr } = isNumeric
-                ? await query.eq('idusuario', Number(user.idusuario)).maybeSingle()
-                : user.username
-                    ? await query.ilike('username', user.username).maybeSingle()
-                    : { data: null, error: null };
-
-            if (!userErr && dbUser) {
-                if (dbUser.estado === '0' || dbUser.estado === 0) {
-                    this.expulsarSesionActual('Tu cuenta o el acceso al sistema ha sido suspendido por administración.');
-                    return;
-                }
-                if (dbUser.session_token && dbUser.session_token !== myToken) {
-                    console.warn('[Auth] Sesión desplazada detectada en usuario.');
-                    this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
-                    return;
-                }
-            }
-
-            // 3. Validar sesión única autoritativa en SaaS Master API (/api/v1/auth/validate)
+            // Validar usuario y sesión única directamente contra SaaS Master API (/api/v1/auth/validate)
             const saasToken = localStorage.getItem('saas_master_token') || user.token;
             const ahora = Date.now();
             if (saasToken && ahora - this.lastMasterValidateAt >= 15000) {
@@ -351,6 +222,8 @@ export class AuthService implements OnDestroy {
                         this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
                     } else if (reason === 'TOKEN_INVALID') {
                         this.expulsarSesionActual('Tu sesión expiró o dejó de ser válida. Vuelve a iniciar sesión.');
+                    } else {
+                        this.expulsarSesionActual('Tu sesión dejó de ser válida. Vuelve a iniciar sesión.');
                     }
                     return;
                 }
@@ -399,51 +272,6 @@ export class AuthService implements OnDestroy {
                     this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
                 }
             });
-
-        // Escuchar postgres_changes en sesion_usuario_master (UUID / SaaS Master)
-        if (!this.masterSessionTableUnavailable) {
-            canal.on(
-                'postgres_changes',
-                {
-                    event: '*',
-                    schema: 'public',
-                    table: this.MASTER_SESSION_TABLE,
-                    filter: `usuario_id=eq.${sessionKey}`
-                },
-                (payload: any) => {
-                    const newToken = payload.new?.session_token;
-                    if (newToken && newToken !== myToken) {
-                        console.warn('[Auth] ⚠️ Sesión desplazada detectada en BD (sesion_usuario_master).');
-                        this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
-                    }
-                }
-            );
-        }
-
-        // Escuchar postgres_changes también en tabla usuario si aplica
-        const isNumeric = typeof userObj.idusuario === 'number' || (!isNaN(Number(userObj.idusuario)) && !String(userObj.idusuario).includes('-'));
-        if (isNumeric) {
-            canal.on(
-                'postgres_changes',
-                {
-                    event: 'UPDATE',
-                    schema: 'public',
-                    table: 'usuario',
-                    filter: `idusuario=eq.${Number(userObj.idusuario)}`
-                },
-                (payload: any) => {
-                    const newToken = payload.new?.session_token;
-                    const nuevoEstado = payload.new?.estado;
-                    if (nuevoEstado === '0' || nuevoEstado === 0) {
-                        this.expulsarSesionActual('Tu cuenta o el acceso al sistema ha sido suspendido por administración.');
-                        return;
-                    }
-                    if (newToken && newToken !== myToken) {
-                        this.expulsarSesionActual('Tu sesión fue cerrada porque se inició sesión con este usuario en otro dispositivo.');
-                    }
-                }
-            );
-        }
 
         this.realtimeChannel = canal.subscribe((status: string) => {
             console.log(`[Auth] Estado Realtime sesión única: ${status}`);
@@ -594,8 +422,7 @@ export class AuthService implements OnDestroy {
             this.currentUserSubject.next(user);
             this.isAuthenticatedSubject.next(true);
 
-            // Persistir token único en BD e iniciar vigilancia + notificar expulsión a otras sesiones
-            await this.registrarSesionActivaEnServidor(user, sessionToken);
+            // La sesión ya quedó persistida en SaaS Master al hacer login; iniciar vigilancia y notificar a otros dispositivos
             this.watchSessionToken(user, sessionToken, true);
 
             return { success: true, user };

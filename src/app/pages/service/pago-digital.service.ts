@@ -281,6 +281,13 @@ export class PagoDigitalService {
     }
 
     async actualizarEstadoPago(pagoId: number, estado: EstadoPagoDigital): Promise<{ success: boolean; error?: any }> {
+        return this.actualizarEstadoPagos([pagoId], estado);
+    }
+
+    async actualizarEstadoPagos(pagoIds: number[], estado: EstadoPagoDigital): Promise<{ success: boolean; error?: any }> {
+        if (!pagoIds || pagoIds.length === 0) {
+            return { success: true };
+        }
         try {
             const updatePayload: any = { estado };
             if (estado === 'pendiente') {
@@ -293,11 +300,11 @@ export class PagoDigitalService {
             const { error } = await this.supabaseService.client
                 .from('pago_digital_notificacion')
                 .update(updatePayload)
-                .eq('id', pagoId);
+                .in('id', pagoIds);
 
             if (!error) {
                 const actualizado = this.pagosHoySubject.value.map((p) =>
-                    p.id === pagoId
+                    pagoIds.includes(p.id)
                         ? {
                               ...p,
                               ...updatePayload
