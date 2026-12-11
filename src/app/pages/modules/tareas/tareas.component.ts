@@ -4,10 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, interval } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ImportsModule } from '../../imports';
+import { SupabaseService } from '../../../services/supabase.service';
 import {
     CATEGORIAS_TAREA,
     CategoriaTarea,
     ChecklistItem,
+    DIAS_SEMANA_TAREA,
     PRIORIDADES_TAREA,
     PrioridadTarea,
     REPETICIONES_TAREA,
@@ -16,9 +18,13 @@ import {
     Tarea,
     TareaNotificacionConfig,
     TareaService,
+    diaSemanaIso,
     diferenciaDias,
     fechaHoyLima,
     horaAhoraLima,
+    proximaFechaDiaria,
+    proximaFechaMensual,
+    proximaFechaSemanal,
     situacionTarea,
     sumarDias
 } from '../../service/tarea.service';
@@ -49,6 +55,8 @@ interface FormTarea {
     fecha_limite: string;
     hora_limite: string;
     repeticion: RepeticionTarea;
+    repeticion_dias: number[];
+    repeticion_dia_mes: number;
     responsable: string;
     checklist: ChecklistItem[];
     notificar_whatsapp: boolean;
@@ -71,6 +79,11 @@ export class TareasComponent implements OnInit, OnDestroy {
     readonly categorias = CATEGORIAS_TAREA;
     readonly prioridades = PRIORIDADES_TAREA;
     readonly repeticiones = REPETICIONES_TAREA;
+    readonly diasSemana = DIAS_SEMANA_TAREA;
+    readonly diasMesOpciones = Array.from({ length: 31 }, (_, i) => ({
+        value: i + 1,
+        label: i === 30 ? 'Día 31 (o último del mes)' : `Día ${i + 1}`
+    }));
     readonly horasRapidas = ['08:00', '10:00', '12:00', '15:00', '18:00'];
     readonly cuandoOpciones: Array<{ value: Cuando; label: string }> = [
         { value: 'hoy', label: 'Hoy' },
@@ -133,6 +146,10 @@ export class TareasComponent implements OnInit, OnDestroy {
     dialogVisible = false;
     editando: Tarea | null = null;
     form: FormTarea = this.formVacio();
+    fechaPicker: Date | null = null;
+    horaPicker: Date | null = null;
+    trabajadores: Array<{ nombre: string; cargo: string; etiqueta: string }> = [];
+    cargandoTrabajadores = false;
     nuevoItemTexto = '';
     guardando = false;
 
@@ -140,6 +157,7 @@ export class TareasComponent implements OnInit, OnDestroy {
 
     constructor(
         private tareaService: TareaService,
+        private supabaseService: SupabaseService,
         private messageService: MessageService,
         private confirmationService: ConfirmationService
     ) {}
@@ -147,6 +165,7 @@ export class TareasComponent implements OnInit, OnDestroy {
     ngOnInit(): void {
         this.tareaService.iniciarMonitoreo();
         this.cargarConfigCelular();
+        this.cargarTrabajadores();
         this.subs.push(
             this.tareaService.tareas$.subscribe((lista) => {
                 this.tareas = lista;
@@ -284,8 +303,28 @@ export class TareasComponent implements OnInit, OnDestroy {
         return this.categorias.find((x) => x.value === c)?.label || 'Otro';
     }
 
-    nombreRepeticion(r: RepeticionTarea): string {
-        return this.repeticiones.find((x) => x.value === r)?.label || '';
+    nombreRepeticion(t: Tarea): string {
+        if (t.repeticion === 'diaria') return 'Todos los días';
+        if (t.repeticion === 'semanal') {
+            const dias = t.repeticion_dias && t.repeticion_dias.length > 0
+                ? t.repeticion_dias
+                : t.fecha_limite
+                  ? [diaSemanaIso(t.fecha_limite)]
+                  : [];
+            if (dias.length > 0) {
+                const nombres = dias
+                    .map((d) => this.diasSemana.find((x) => x.value === d)?.corto)
+                    .filter(Boolean)
+                    .join(', ');
+                return `Cada ${nombres}`;
+            }
+            return 'Cada semana';
+        }
+        if (t.repeticion === 'mensual') {
+            const dia = t.repeticion_dia_mes || (t.fecha_limite ? Number(t.fecha_limite.slice(8, 10)) : null);
+            return dia ? `Día ${dia} de cada mes` : 'Cada mes';
+        }
+        return '';
     }
 
     hechosChecklist(t: Tarea): number {
@@ -378,8 +417,7 @@ export class TareasComponent implements OnInit, OnDestroy {
                 this.messageService.add({ severity: 'error', summary: 'Error', detail: res.error, life: 4000 });
                 return;
             }
-            const extra = res.siguiente?.fecha_limite ? ` Próxima: ${this.formatoFechaCorta(res.siguiente.fecha_limite)}.` : '';
-            this.messageService.add({ severity: 'success', summary: '¡Hecha!', detail: `${t.titulo}.${extra}`, life: 3000 });
+            this.messageService.add({ severity: 'success', summary: '¡Hecha!', detail: `${t.titulo} marcada como completada.`, life: 3000 });
         } else {
             await this.tareaService.reabrir(t.idtarea);
         }
@@ -421,6 +459,7 @@ export class TareasComponent implements OnInit, OnDestroy {
     // ─────────────────────────────────────────────────────────────
 
     private formVacio(): FormTarea {
+        const hoy = fechaHoyLima();
         return {
             titulo: '',
             descripcion: '',
@@ -429,11 +468,193 @@ export class TareasComponent implements OnInit, OnDestroy {
             fecha_limite: '',
             hora_limite: '',
             repeticion: 'ninguna',
+            repeticion_dias: [diaSemanaIso(hoy)],
+            repeticion_dia_mes: Number(hoy.slice(8, 10)) || 1,
             responsable: '',
             checklist: [],
             notificar_whatsapp: true,
             notificar_email: true
         };
+    }
+
+    async cargarTrabajadores(): Promise<void> {
+        this.cargandoTrabajadores = true;
+        try {
+            const res = await this.supabaseService.getTrabajadores();
+            const lista = Array.isArray(res?.data) ? res.data : [];
+            const vistos = new Set<string>();
+            const opciones: Array<{ nombre: string; cargo: string; etiqueta: string }> = [];
+
+            for (const p of lista) {
+                const rawNombre =
+                    p.nombreCompleto ||
+                    `${p.nombres || ''} ${p.apellidopat || ''} ${p.apellidomat || ''}`.trim();
+                const nombre = rawNombre
+                    .replace(/\s+\./g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                if (!nombre) continue;
+                const clave = this.normalizarTexto(nombre);
+                if (vistos.has(clave)) continue;
+                vistos.add(clave);
+
+                const cargo = String(p.perfilNombre || p.perfil?.nombre || 'Personal').trim();
+                opciones.push({
+                    nombre,
+                    cargo,
+                    etiqueta: cargo ? `${nombre} (${cargo})` : nombre
+                });
+            }
+
+            this.trabajadores = opciones.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+        } catch (err) {
+            console.warn('[Tareas] No se pudo cargar trabajadores:', err);
+        } finally {
+            this.cargandoTrabajadores = false;
+        }
+    }
+
+    private parseYmdToDate(ymd: string): Date | null {
+        if (!ymd) return null;
+        const [y, m, d] = ymd.split('-').map(Number);
+        if (!y || !m || !d) return null;
+        return new Date(y, m - 1, d);
+    }
+
+    private formatDateToYmd(d: Date): string {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    }
+
+    private parseHmToDate(hm: string): Date | null {
+        if (!hm) return null;
+        const [hh, mm] = hm.split(':').map(Number);
+        if (isNaN(hh) || isNaN(mm)) return null;
+        return new Date(2000, 0, 1, hh, mm, 0);
+    }
+
+    private formatDateToHm(d: Date): string {
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        return `${hh}:${mm}`;
+    }
+
+    private sincronizarPickersDesdeForm(): void {
+        this.fechaPicker = this.parseYmdToDate(this.form.fecha_limite);
+        this.horaPicker = this.parseHmToDate(this.form.hora_limite);
+    }
+
+    onFechaPickerChange(val: Date | null): void {
+        this.fechaPicker = val;
+        if (val instanceof Date && !isNaN(val.getTime())) {
+            this.form.fecha_limite = this.formatDateToYmd(val);
+        } else {
+            this.form.fecha_limite = '';
+            this.form.hora_limite = '';
+            this.horaPicker = null;
+        }
+    }
+
+    onHoraPickerChange(val: Date | null): void {
+        this.horaPicker = val;
+        if (val instanceof Date && !isNaN(val.getTime())) {
+            this.form.hora_limite = this.formatDateToHm(val);
+            if (!this.form.fecha_limite) {
+                this.form.fecha_limite = fechaHoyLima();
+                this.fechaPicker = this.parseYmdToDate(this.form.fecha_limite);
+            }
+        } else {
+            this.form.hora_limite = '';
+        }
+    }
+
+    fijarHoraDirecta(hm: string): void {
+        this.form.hora_limite = hm;
+        if (!this.form.fecha_limite) {
+            this.form.fecha_limite = fechaHoyLima();
+        }
+        this.sincronizarPickersDesdeForm();
+    }
+
+    fijarEnMinutos(minutos: number): void {
+        const target = new Date(Date.now() + minutos * 60000);
+        this.form.fecha_limite = target.toLocaleDateString('en-CA', { timeZone: 'America/Lima' });
+        this.form.hora_limite = target.toLocaleTimeString('en-GB', {
+            timeZone: 'America/Lima',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false
+        });
+        this.sincronizarPickersDesdeForm();
+    }
+
+    limpiarHora(): void {
+        this.form.hora_limite = '';
+        this.horaPicker = null;
+    }
+
+    get horaYaPasoHoy(): boolean {
+        return (
+            this.form.repeticion === 'ninguna' &&
+            this.form.fecha_limite === fechaHoyLima() &&
+            !!this.form.hora_limite &&
+            this.form.hora_limite < horaAhoraLima()
+        );
+    }
+
+    onCambioRepeticion(): void {
+        const hoy = fechaHoyLima();
+        if (this.form.repeticion === 'semanal') {
+            if (!this.form.repeticion_dias || this.form.repeticion_dias.length === 0) {
+                this.form.repeticion_dias = [this.form.fecha_limite ? diaSemanaIso(this.form.fecha_limite) : diaSemanaIso(hoy)];
+            }
+        } else if (this.form.repeticion === 'mensual') {
+            if (!this.form.repeticion_dia_mes) {
+                this.form.repeticion_dia_mes = this.form.fecha_limite ? Number(this.form.fecha_limite.slice(8, 10)) : Number(hoy.slice(8, 10));
+            }
+        } else if (this.form.repeticion === 'ninguna' && !this.form.fecha_limite) {
+            this.form.fecha_limite = hoy;
+            this.sincronizarPickersDesdeForm();
+        }
+    }
+
+    toggleDiaSemana(diaIso: number): void {
+        const actual = this.form.repeticion_dias || [];
+        if (actual.includes(diaIso)) {
+            if (actual.length <= 1) return; // Mantener al menos 1 día seleccionado
+            this.form.repeticion_dias = actual.filter((d) => d !== diaIso);
+        } else {
+            this.form.repeticion_dias = [...actual, diaIso].sort((a, b) => a - b);
+        }
+    }
+
+    esDiaSemanaActivo(diaIso: number): boolean {
+        return (this.form.repeticion_dias || []).includes(diaIso);
+    }
+
+    get resumenRepeticionForm(): string {
+        const horaTxt = this.form.hora_limite ? ` a las ${this.form.hora_limite}` : ' (en resumen diario)';
+        if (this.form.repeticion === 'diaria') {
+            const prox = proximaFechaDiaria(this.form.hora_limite);
+            const cuando = prox === fechaHoyLima() ? 'hoy' : 'mañana';
+            return `Se recordará todos los días${horaTxt}. Próximo aviso: ${cuando}.`;
+        }
+        if (this.form.repeticion === 'semanal') {
+            const dias = (this.form.repeticion_dias || [])
+                .map((d) => this.diasSemana.find((x) => x.value === d)?.corto)
+                .filter(Boolean)
+                .join(', ');
+            const prox = proximaFechaSemanal(this.form.repeticion_dias, this.form.hora_limite);
+            return `Cada ${dias || 'semana'}${horaTxt}. Próximo aviso: ${this.formatoFechaCorta(prox)}.`;
+        }
+        if (this.form.repeticion === 'mensual') {
+            const dia = this.form.repeticion_dia_mes || 1;
+            const prox = proximaFechaMensual(dia, this.form.hora_limite);
+            return `Cada día ${dia} del mes${horaTxt}. Próximo aviso: ${this.formatoFechaCorta(prox)}.`;
+        }
+        return '';
     }
 
     abrirDialogo(): void {
@@ -443,11 +664,22 @@ export class TareasComponent implements OnInit, OnDestroy {
         if (this.quickCategoria) this.form.categoria = this.quickCategoria;
         this.form.fecha_limite = fechaHoyLima();
         this.nuevoItemTexto = '';
+        this.sincronizarPickersDesdeForm();
         this.dialogVisible = true;
     }
 
     editar(t: Tarea): void {
         this.editando = t;
+        const hoy = fechaHoyLima();
+        const diasEdit =
+            t.repeticion_dias && t.repeticion_dias.length > 0
+                ? [...t.repeticion_dias]
+                : t.fecha_limite
+                  ? [diaSemanaIso(t.fecha_limite)]
+                  : [diaSemanaIso(hoy)];
+        const diaMesEdit =
+            t.repeticion_dia_mes || (t.fecha_limite ? Number(t.fecha_limite.slice(8, 10)) : Number(hoy.slice(8, 10)));
+
         this.form = {
             titulo: t.titulo,
             descripcion: t.descripcion || '',
@@ -456,12 +688,15 @@ export class TareasComponent implements OnInit, OnDestroy {
             fecha_limite: t.fecha_limite || '',
             hora_limite: t.hora_limite || '',
             repeticion: t.repeticion,
+            repeticion_dias: diasEdit,
+            repeticion_dia_mes: diaMesEdit,
             responsable: t.responsable || '',
             checklist: t.checklist.map((c) => ({ ...c })),
             notificar_whatsapp: t.notificar_whatsapp !== false,
             notificar_email: t.notificar_email !== false
         };
         this.nuevoItemTexto = '';
+        this.sincronizarPickersDesdeForm();
         this.dialogVisible = true;
     }
 
@@ -472,6 +707,7 @@ export class TareasComponent implements OnInit, OnDestroy {
             this.form.hora_limite = '';
             this.form.repeticion = 'ninguna';
         }
+        this.sincronizarPickersDesdeForm();
     }
 
     agregarItem(): void {
@@ -494,9 +730,26 @@ export class TareasComponent implements OnInit, OnDestroy {
         // Ítem escrito pero sin confirmar con Enter
         if (this.nuevoItemTexto.trim()) this.agregarItem();
 
-        let fecha = this.form.fecha_limite || null;
         const hora = this.form.hora_limite || null;
-        if ((hora || this.form.repeticion !== 'ninguna') && !fecha) fecha = fechaHoyLima();
+        let fecha: string | null = this.form.fecha_limite || null;
+        let repDias: number[] = [];
+        let repDiaMes: number | null = null;
+
+        if (this.form.repeticion === 'diaria') {
+            fecha = proximaFechaDiaria(hora);
+        } else if (this.form.repeticion === 'semanal') {
+            repDias = (this.form.repeticion_dias || []).filter((d) => d >= 1 && d <= 7);
+            if (repDias.length === 0) {
+                this.messageService.add({ severity: 'warn', summary: 'Elige un día', detail: 'Selecciona al menos un día de la semana.', life: 3000 });
+                return;
+            }
+            fecha = proximaFechaSemanal(repDias, hora);
+        } else if (this.form.repeticion === 'mensual') {
+            repDiaMes = Math.min(31, Math.max(1, Number(this.form.repeticion_dia_mes) || 1));
+            fecha = proximaFechaMensual(repDiaMes, hora);
+        } else if (hora && !fecha) {
+            fecha = fechaHoyLima();
+        }
 
         const datos = {
             titulo,
@@ -506,6 +759,8 @@ export class TareasComponent implements OnInit, OnDestroy {
             fecha_limite: fecha,
             hora_limite: hora,
             repeticion: this.form.repeticion,
+            repeticion_dias: repDias,
+            repeticion_dia_mes: repDiaMes,
             responsable: this.form.responsable,
             checklist: this.form.checklist,
             notificar_whatsapp: this.form.notificar_whatsapp,
@@ -625,11 +880,19 @@ export class TareasComponent implements OnInit, OnDestroy {
         }
         this.probandoWhatsApp = true;
         try {
-            await this.tareaService.guardarConfigNotificacion({ ...this.configCelular, whatsapp_telefono: tel });
             const res = await this.tareaService.probarWhatsApp(tel);
             if (res.whatsapp?.ok) {
-                this.messageService.add({ severity: 'success', summary: 'WhatsApp enviado', detail: `Revisa tu WhatsApp (+${tel}).`, life: 4500 });
+                this.configCelular.whatsapp_activo = true;
+                this.configCelular.whatsapp_telefono = tel;
+                await this.tareaService.guardarConfigNotificacion(this.configCelular);
+                this.messageService.add({
+                    severity: 'success',
+                    summary: 'WhatsApp enviado y activado',
+                    detail: `Revisa tu WhatsApp (+${tel}). Los avisos por WhatsApp quedaron activados.`,
+                    life: 4500
+                });
             } else {
+                await this.tareaService.guardarConfigNotificacion({ ...this.configCelular, whatsapp_telefono: tel });
                 const detalle = res.whatsapp?.error || res.error || 'No se pudo enviar el WhatsApp.';
                 this.messageService.add({ severity: 'warn', summary: 'No se pudo enviar WhatsApp', detail: detalle, life: 7000 });
             }
@@ -646,11 +909,19 @@ export class TareasComponent implements OnInit, OnDestroy {
         }
         this.probandoEmail = true;
         try {
-            await this.tareaService.guardarConfigNotificacion({ ...this.configCelular, email_destino: correo });
             const res = await this.tareaService.probarEmail(correo);
             if (res.email?.ok) {
-                this.messageService.add({ severity: 'success', summary: 'Correo enviado', detail: `Revisa tu bandeja en ${correo}.`, life: 4500 });
+                this.configCelular.email_activo = true;
+                this.configCelular.email_destino = correo;
+                await this.tareaService.guardarConfigNotificacion(this.configCelular);
+                this.messageService.add({
+                    severity: 'success',
+                    summary: 'Correo enviado y activado',
+                    detail: `Revisa tu bandeja en ${correo}. Los avisos por correo quedaron activados.`,
+                    life: 4500
+                });
             } else {
+                await this.tareaService.guardarConfigNotificacion({ ...this.configCelular, email_destino: correo });
                 const detalle = res.email?.error || res.error || 'No se pudo enviar el correo.';
                 this.messageService.add({ severity: 'warn', summary: 'No se pudo enviar Correo', detail: detalle, life: 7000 });
             }

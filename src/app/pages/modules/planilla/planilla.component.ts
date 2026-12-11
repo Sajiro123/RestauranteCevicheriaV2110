@@ -1,5 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { DialogModule } from 'primeng/dialog';
 import { DatePickerModule } from 'primeng/datepicker';
@@ -49,7 +50,7 @@ export interface AdelantoSalario {
     templateUrl: './planilla.component.html',
     styleUrl: './planilla.component.scss'
 })
-export class PlanillaComponent implements OnInit {
+export class PlanillaComponent implements OnInit, OnDestroy {
     planillas: RegistroPlanilla[] = [];
     empleados: any[] = [];
     empleadoSeleccionado: any = '';
@@ -82,11 +83,21 @@ export class PlanillaComponent implements OnInit {
     totalPendiente: number = 0;
     cargandoAdelantos: boolean = false;
 
+    // ── Previsualización de PDF ──────────────────────────────────────
+    displayPdfModal: boolean = false;
+    cargandoPdfPreview: boolean = false;
+    pdfPreviewUrl: SafeResourceUrl | null = null;
+    pdfPreviewBlobUrl: string | null = null;
+    pdfPreviewFileName: string = '';
+    pdfPreviewDoc: jsPDF | null = null;
+    pdfPreviewEmpleado: string = '';
+
     constructor(
         private asistenciaService: AsistenciaService,
         private supabaseService: SupabaseService,
         private empresaService: EmpresaService,
-        private fb: FormBuilder
+        private fb: FormBuilder,
+        private sanitizer: DomSanitizer
     ) {
         this.adelantoForm = this.fb.group({
             idpersona: [null, Validators.required],
@@ -103,6 +114,10 @@ export class PlanillaComponent implements OnInit {
             this.listarAdelantos();
         });
         this.cargarEmpresa();
+    }
+
+    ngOnDestroy() {
+        this.limpiarPdfPreview();
     }
 
     get totalSalarioBase(): number {
@@ -591,7 +606,58 @@ export class PlanillaComponent implements OnInit {
         return diasSemana[fechaObj.getDay()];
     }
 
-    async descargarPDF(p: RegistroPlanilla) {
+    async previsualizarPDF(p: RegistroPlanilla) {
+        this.limpiarPdfPreview();
+        this.pdfPreviewEmpleado = p.nombre_persona || 'Empleado';
+        this.cargandoPdfPreview = true;
+        this.displayPdfModal = true;
+
+        try {
+            const { doc, fileName } = await this.generarDocumentoPDF(p);
+            if (!this.displayPdfModal) return;
+
+            const pdfBlob = doc.output('blob');
+            const blobUrl = URL.createObjectURL(pdfBlob);
+            this.pdfPreviewDoc = doc;
+            this.pdfPreviewFileName = fileName;
+            this.pdfPreviewBlobUrl = blobUrl;
+            this.pdfPreviewUrl = this.sanitizer.bypassSecurityTrustResourceUrl(blobUrl);
+        } catch (error) {
+            console.error('Error al previsualizar PDF de planilla:', error);
+            alert('No se pudo generar la vista previa del PDF.');
+            this.displayPdfModal = false;
+            this.limpiarPdfPreview();
+        } finally {
+            this.cargandoPdfPreview = false;
+        }
+    }
+
+    confirmarDescargaPDF() {
+        if (!this.pdfPreviewDoc || !this.pdfPreviewFileName) return;
+        this.pdfPreviewDoc.save(this.pdfPreviewFileName);
+    }
+
+    abrirPdfEnNuevaPestana() {
+        if (!this.pdfPreviewBlobUrl) return;
+        window.open(this.pdfPreviewBlobUrl, '_blank', 'noopener');
+    }
+
+    cerrarPdfModal() {
+        this.displayPdfModal = false;
+    }
+
+    limpiarPdfPreview() {
+        if (this.pdfPreviewBlobUrl) {
+            URL.revokeObjectURL(this.pdfPreviewBlobUrl);
+        }
+        this.pdfPreviewBlobUrl = null;
+        this.pdfPreviewUrl = null;
+        this.pdfPreviewDoc = null;
+        this.pdfPreviewFileName = '';
+        this.cargandoPdfPreview = false;
+    }
+
+    private async generarDocumentoPDF(p: RegistroPlanilla): Promise<{ doc: jsPDF; fileName: string }> {
         const doc = new jsPDF('p', 'mm', 'a4');
 
         // Paleta de colores del diseño de Tailwind
@@ -979,7 +1045,7 @@ export class PlanillaComponent implements OnInit {
         });
 
         const fileName = `Nota_Pago_${p.nombre_persona?.replace(/\s+/g, '_')}_${fechaEmision}.pdf`;
-        doc.save(fileName);
+        return { doc, fileName };
     }
 
     async listarPlanillas() {

@@ -34,6 +34,44 @@ function fechaHoyLima(): string {
     return new Date().toLocaleDateString('en-CA', { timeZone: ZONA });
 }
 
+function fechaAyerLima(): string {
+    const [y, m, d] = fechaHoyLima().split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+}
+
+function fechaEnLimaDesdeIso(iso: string | null | undefined): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-CA', { timeZone: ZONA });
+}
+
+function diaSemanaIso(fecha: string): number {
+    const [y, m, d] = fecha.split('-').map(Number);
+    const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    return day === 0 ? 7 : day;
+}
+
+function correspondeRepetirEnFecha(t: any, fecha: string): boolean {
+    if (t.repeticion === 'diaria') return true;
+    if (t.repeticion === 'semanal') {
+        const dias = Array.isArray(t.repeticion_dias) && t.repeticion_dias.length > 0
+            ? t.repeticion_dias.map(Number)
+            : t.fecha_limite
+              ? [diaSemanaIso(String(t.fecha_limite).slice(0, 10))]
+              : [];
+        return dias.includes(diaSemanaIso(fecha));
+    }
+    if (t.repeticion === 'mensual') {
+        const diaCfg = Number(t.repeticion_dia_mes || (t.fecha_limite ? String(t.fecha_limite).slice(8, 10) : 0));
+        if (!diaCfg) return false;
+        const [y, m, d] = fecha.split('-').map(Number);
+        const ultimoDia = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        return d === Math.min(diaCfg, ultimoDia);
+    }
+    return false;
+}
+
 function horaAhoraLima(): string {
     return new Date().toLocaleTimeString('en-GB', {
         timeZone: ZONA,
@@ -363,6 +401,32 @@ Deno.serve(async (req: Request) => {
         const ahora = horaAhoraLima();
         const ahoraMs = Date.now();
 
+        // Reactivar tareas repetitivas completadas en días anteriores cuando hoy vuelve a tocar
+        const { data: hechasRepetitivas } = await supabase
+            .from('tarea')
+            .select('*')
+            .eq('estado', 'hecha')
+            .neq('repeticion', 'ninguna')
+            .is('deleted', null);
+
+        for (const hr of hechasRepetitivas || []) {
+            const fechaHecha = fechaEnLimaDesdeIso(hr.completada_at);
+            if (!fechaHecha || fechaHecha >= hoy) continue;
+            if (!correspondeRepetirEnFecha(hr, hoy)) continue;
+            await supabase
+                .from('tarea')
+                .update({
+                    estado: 'pendiente',
+                    fecha_limite: hoy,
+                    completada_at: null,
+                    completada_por: null,
+                    pospuesta_hasta: null,
+                    ultimo_envio_whatsapp: null,
+                    ultimo_envio_email: null
+                })
+                .eq('idtarea', hr.idtarea);
+        }
+
         const { data: pendientes, error: pErr } = await supabase
             .from('tarea')
             .select('*')
@@ -415,11 +479,15 @@ Deno.serve(async (req: Request) => {
             }
         }
 
-        // B) Recordatorios puntuales cuando llega la hora límite de hoy
+        // B) Recordatorios puntuales cuando llega la hora límite (hoy o pendiente no enviado de ayer tras medianoche)
+        const ayer = fechaAyerLima();
         for (const t of lista) {
             const fecha = t.fecha_limite ? String(t.fecha_limite).slice(0, 10) : '';
             const hora = t.hora_limite ? String(t.hora_limite).slice(0, 5) : '';
-            if (fecha !== hoy || !hora || hora > ahora) continue;
+            if (!hora) continue;
+            const tocaHoy = fecha === hoy && hora <= ahora;
+            const pendienteDeAyer = fecha === ayer && !t.ultimo_envio_whatsapp && !t.ultimo_envio_email;
+            if (!tocaHoy && !pendienteDeAyer) continue;
             if (t.pospuesta_hasta && new Date(t.pospuesta_hasta).getTime() > ahoraMs) continue;
 
             const updates: Record<string, string> = {};

@@ -214,9 +214,11 @@
                                 <i class="pi" [ngClass]="iconoCategoria(t.categoria)"></i>{{ nombreCategoria(t.categoria) }}
                             </span>
                             <span *ngIf="t.prioridad === 'alta'" class="tk-pill tk-pill--prio"><i class="pi pi-flag-fill"></i>Prioridad alta</span>
-                            <span *ngIf="t.repeticion !== 'ninguna'" class="tk-pill"><i class="pi pi-refresh"></i>{{ nombreRepeticion(t.repeticion) }}</span>
+                            <span *ngIf="t.repeticion !== 'ninguna'" class="tk-pill"><i class="pi pi-refresh"></i>{{ nombreRepeticion(t) }}</span>
                             <span *ngIf="t.checklist.length" class="tk-pill"><i class="pi pi-list"></i>{{ hechosChecklist(t) }}/{{ t.checklist.length }}</span>
                             <span *ngIf="t.responsable" class="tk-pill"><i class="pi pi-user"></i>{{ t.responsable }}</span>
+                            <span *ngIf="t.ultimo_envio_whatsapp" class="tk-pill tk-pill--sent" title="Recordatorio ya enviado por WhatsApp"><i class="pi pi-whatsapp"></i>Enviado</span>
+                            <span *ngIf="t.ultimo_envio_email" class="tk-pill tk-pill--sent" title="Recordatorio ya enviado por Correo"><i class="pi pi-envelope"></i>Enviado</span>
                         </div>
                         <p *ngIf="t.descripcion" class="tk-task__desc">{{ t.descripcion }}</p>
                     </div>
@@ -306,36 +308,219 @@
         </div>
 
         <div class="tk-field">
-            <label>¿Cuándo te lo recordamos?</label>
-            <div class="tk-form__chips">
-                <button type="button" class="tk-chip" (click)="fijarFecha('hoy')">Hoy</button>
-                <button type="button" class="tk-chip" (click)="fijarFecha('manana')">Mañana</button>
-                <button type="button" class="tk-chip" (click)="fijarFecha('semana')">En 1 semana</button>
-                <button type="button" class="tk-chip" (click)="fijarFecha('ninguna')">Sin fecha</button>
-            </div>
-            <div class="tk-form__grid">
-                <input type="date" class="tk-input" [(ngModel)]="form.fecha_limite" aria-label="Fecha límite" />
-                <input type="time" class="tk-input" [(ngModel)]="form.hora_limite" aria-label="Hora del recordatorio" />
-            </div>
-            <div class="tk-form__chips">
-                <span class="tk-quick__hint">Hora:</span>
-                <button *ngFor="let h of horasRapidas" type="button" class="tk-chip" [class.is-active]="form.hora_limite === h" (click)="form.hora_limite = h">{{ h }}</button>
-                <button type="button" class="tk-chip" (click)="form.hora_limite = ''">Sin hora</button>
-            </div>
-            <small class="tk-hint">Con hora, te aparece un aviso con sonido en ese momento y se repite hasta que la marques como hecha.</small>
-        </div>
-
-        <div class="tk-field">
             <label for="tk-rep">Repetir</label>
-            <select id="tk-rep" class="tk-input" [(ngModel)]="form.repeticion">
-                <option *ngFor="let r of repeticiones" [ngValue]="r.value">{{ r.label }}</option>
-            </select>
-            <small *ngIf="form.repeticion !== 'ninguna'" class="tk-hint">Al marcarla como hecha, se crea sola la siguiente.</small>
+            <div class="tk-form__chips">
+                <button
+                    *ngFor="let r of repeticiones"
+                    type="button"
+                    class="tk-chip"
+                    [class.is-active]="form.repeticion === r.value"
+                    (click)="form.repeticion = r.value; onCambioRepeticion()">
+                    {{ r.label }}
+                </button>
+            </div>
         </div>
 
         <div class="tk-field">
-            <label for="tk-resp">Responsable (opcional)</label>
-            <input id="tk-resp" type="text" class="tk-input" [(ngModel)]="form.responsable" maxlength="80" placeholder="Ej: Maria" />
+            <label>
+                {{
+                    form.repeticion === 'diaria'
+                        ? '¿A qué hora te avisamos todos los días?'
+                        : form.repeticion === 'semanal'
+                          ? '¿Qué día(s) de la semana y a qué hora?'
+                          : form.repeticion === 'mensual'
+                            ? '¿Qué día del mes y a qué hora?'
+                            : '¿Cuándo te lo recordamos?'
+                }}
+            </label>
+
+            <!-- CASO 1: NO SE REPITE -> Fecha + Hora -->
+            <ng-container *ngIf="form.repeticion === 'ninguna'">
+                <div class="tk-form__chips">
+                    <button type="button" class="tk-chip" (click)="fijarFecha('hoy')">Hoy</button>
+                    <button type="button" class="tk-chip" (click)="fijarFecha('manana')">Mañana</button>
+                    <button type="button" class="tk-chip" (click)="fijarFecha('semana')">En 1 semana</button>
+                    <button type="button" class="tk-chip" (click)="fijarFecha('ninguna')">Sin fecha</button>
+                </div>
+                <div class="tk-form__grid">
+                    <div class="tk-picker-field">
+                        <span class="tk-picker-label">Fecha</span>
+                        <p-datepicker
+                            [(ngModel)]="fechaPicker"
+                            (ngModelChange)="onFechaPickerChange($event)"
+                            dateFormat="dd/mm/yy"
+                            placeholder="Elegir fecha..."
+                            [showIcon]="true"
+                            [showClear]="true"
+                            appendTo="body"
+                            fluid />
+                    </div>
+                    <div class="tk-picker-field">
+                        <span class="tk-picker-label">Hora (reloj)</span>
+                        <p-datepicker
+                            [(ngModel)]="horaPicker"
+                            (ngModelChange)="onHoraPickerChange($event)"
+                            [timeOnly]="true"
+                            hourFormat="12"
+                            [stepMinute]="1"
+                            [showIcon]="true"
+                            [showClear]="true"
+                            iconDisplay="input"
+                            placeholder="Elegir hora..."
+                            appendTo="body"
+                            fluid>
+                            <ng-template pTemplate="inputicon" let-clickCallBack="clickCallBack">
+                                <i class="pi pi-clock cursor-pointer" (click)="clickCallBack($event)"></i>
+                            </ng-template>
+                        </p-datepicker>
+                    </div>
+                </div>
+            </ng-container>
+
+            <!-- CASO 2: TODOS LOS DÍAS -> Solo Hora -->
+            <ng-container *ngIf="form.repeticion === 'diaria'">
+                <div class="tk-picker-field">
+                    <span class="tk-picker-label">Hora diaria (reloj)</span>
+                    <p-datepicker
+                        [(ngModel)]="horaPicker"
+                        (ngModelChange)="onHoraPickerChange($event)"
+                        [timeOnly]="true"
+                        hourFormat="12"
+                        [stepMinute]="1"
+                        [showIcon]="true"
+                        [showClear]="true"
+                        iconDisplay="input"
+                        placeholder="Elegir hora..."
+                        appendTo="body"
+                        fluid>
+                        <ng-template pTemplate="inputicon" let-clickCallBack="clickCallBack">
+                            <i class="pi pi-clock cursor-pointer" (click)="clickCallBack($event)"></i>
+                        </ng-template>
+                    </p-datepicker>
+                </div>
+            </ng-container>
+
+            <!-- CASO 3: CADA SEMANA -> Días de la semana + Hora -->
+            <ng-container *ngIf="form.repeticion === 'semanal'">
+                <div class="tk-weekdays" role="group" aria-label="Días de la semana">
+                    <button
+                        *ngFor="let d of diasSemana"
+                        type="button"
+                        class="tk-weekday-btn"
+                        [class.is-active]="esDiaSemanaActivo(d.value)"
+                        [title]="d.nombre"
+                        (click)="toggleDiaSemana(d.value)">
+                        {{ d.corto }}
+                    </button>
+                </div>
+                <div class="tk-picker-field">
+                    <span class="tk-picker-label">Hora (reloj)</span>
+                    <p-datepicker
+                        [(ngModel)]="horaPicker"
+                        (ngModelChange)="onHoraPickerChange($event)"
+                        [timeOnly]="true"
+                        hourFormat="12"
+                        [stepMinute]="1"
+                        [showIcon]="true"
+                        [showClear]="true"
+                        iconDisplay="input"
+                        placeholder="Elegir hora..."
+                        appendTo="body"
+                        fluid>
+                        <ng-template pTemplate="inputicon" let-clickCallBack="clickCallBack">
+                            <i class="pi pi-clock cursor-pointer" (click)="clickCallBack($event)"></i>
+                        </ng-template>
+                    </p-datepicker>
+                </div>
+            </ng-container>
+
+            <!-- CASO 4: CADA MES -> Día del mes (1-31) + Hora -->
+            <ng-container *ngIf="form.repeticion === 'mensual'">
+                <div class="tk-form__chips">
+                    <button type="button" class="tk-chip" [class.is-active]="form.repeticion_dia_mes === 1" (click)="form.repeticion_dia_mes = 1">Día 1</button>
+                    <button type="button" class="tk-chip" [class.is-active]="form.repeticion_dia_mes === 15" (click)="form.repeticion_dia_mes = 15">Día 15</button>
+                    <button type="button" class="tk-chip" [class.is-active]="form.repeticion_dia_mes === 30" (click)="form.repeticion_dia_mes = 30">Día 30</button>
+                </div>
+                <div class="tk-form__grid">
+                    <div class="tk-picker-field">
+                        <span class="tk-picker-label">Día del mes</span>
+                        <p-select
+                            [(ngModel)]="form.repeticion_dia_mes"
+                            [options]="diasMesOpciones"
+                            optionLabel="label"
+                            optionValue="value"
+                            appendTo="body"
+                            [scrollHeight]="'240px'"
+                            fluid />
+                    </div>
+                    <div class="tk-picker-field">
+                        <span class="tk-picker-label">Hora (reloj)</span>
+                        <p-datepicker
+                            [(ngModel)]="horaPicker"
+                            (ngModelChange)="onHoraPickerChange($event)"
+                            [timeOnly]="true"
+                            hourFormat="12"
+                            [stepMinute]="1"
+                            [showIcon]="true"
+                            [showClear]="true"
+                            iconDisplay="input"
+                            placeholder="Elegir hora..."
+                            appendTo="body"
+                            fluid>
+                            <ng-template pTemplate="inputicon" let-clickCallBack="clickCallBack">
+                                <i class="pi pi-clock cursor-pointer" (click)="clickCallBack($event)"></i>
+                            </ng-template>
+                        </p-datepicker>
+                    </div>
+                </div>
+            </ng-container>
+
+            <div class="tk-form__chips">
+                <span class="tk-quick__hint">Rápido:</span>
+                <button *ngIf="form.repeticion === 'ninguna'" type="button" class="tk-chip" (click)="fijarEnMinutos(10)">En 10 min</button>
+                <button *ngIf="form.repeticion === 'ninguna'" type="button" class="tk-chip" (click)="fijarEnMinutos(30)">En 30 min</button>
+                <button *ngIf="form.repeticion === 'ninguna'" type="button" class="tk-chip" (click)="fijarEnMinutos(60)">En 1 hora</button>
+                <button *ngFor="let h of horasRapidas" type="button" class="tk-chip" [class.is-active]="form.hora_limite === h" (click)="fijarHoraDirecta(h)">{{ h }}</button>
+                <button type="button" class="tk-chip" (click)="limpiarHora()">Sin hora</button>
+            </div>
+            <small *ngIf="horaYaPasoHoy" class="tk-hint tk-hint--warn">
+                <i class="pi pi-exclamation-triangle"></i>
+                Esa hora ya pasó hoy; al guardar se enviará el recordatorio de inmediato (o elige <strong>Mañana</strong> arriba).
+            </small>
+            <small *ngIf="form.repeticion !== 'ninguna'" class="tk-hint tk-hint--info">
+                <i class="pi pi-refresh"></i>
+                {{ resumenRepeticionForm }}
+            </small>
+            <small *ngIf="form.repeticion === 'ninguna' && !horaYaPasoHoy" class="tk-hint">
+                Haz clic en el reloj para escoger hora y minutos fácilmente. Al llegar la hora sonará el aviso y se enviará por WhatsApp/Correo.
+            </small>
+        </div>
+
+        <div class="tk-field">
+            <label for="tk-resp">Responsable (trabajador opcional)</label>
+            <p-select
+                inputId="tk-resp"
+                [(ngModel)]="form.responsable"
+                [options]="trabajadores"
+                optionLabel="nombre"
+                optionValue="nombre"
+                [filter]="true"
+                filterBy="nombre,cargo"
+                [showClear]="true"
+                [editable]="true"
+                [loading]="cargandoTrabajadores"
+                placeholder="Seleccionar trabajador..."
+                emptyFilterMessage="No se encontraron trabajadores"
+                appendTo="body"
+                [scrollHeight]="'240px'"
+                fluid>
+                <ng-template pTemplate="item" let-w>
+                    <div class="flex items-center justify-between gap-2 w-full">
+                        <span class="font-semibold text-slate-800">{{ w.nombre }}</span>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{{ w.cargo }}</span>
+                    </div>
+                </ng-template>
+            </p-select>
         </div>
 
         <div class="tk-field">
@@ -410,7 +595,7 @@
                     <i class="pi pi-whatsapp text-emerald-600 text-lg"></i>
                     <strong>WhatsApp</strong>
                 </div>
-                <label class="tk-switch">
+                <label class="tk-switch" [class.is-on]="configCelular.whatsapp_activo">
                     <input type="checkbox" [(ngModel)]="configCelular.whatsapp_activo" />
                     <span>{{ configCelular.whatsapp_activo ? 'Activado' : 'Desactivado' }}</span>
                 </label>
@@ -438,7 +623,7 @@
                     <i class="pi pi-envelope text-sky-600 text-lg"></i>
                     <strong>Correo electrónico</strong>
                 </div>
-                <label class="tk-switch">
+                <label class="tk-switch" [class.is-on]="configCelular.email_activo">
                     <input type="checkbox" [(ngModel)]="configCelular.email_activo" />
                     <span>{{ configCelular.email_activo ? 'Activado' : 'Desactivado' }}</span>
                 </label>

@@ -263,7 +263,7 @@
 
   <!-- ====== TABLA ====== -->
   <div class="table-card">
-    <div class="table-wrapper">
+    <div class="table-wrapper desktop-table-view">
       <table>
         <thead>
           <tr>
@@ -346,6 +346,120 @@
           </tr>
         </tfoot>
       </table>
+    </div>
+
+    <!-- VISTA DE TARJETAS PARA MÓVIL -->
+    <div class="mobile-cards-view">
+      <div *ngIf="cajasFiltradas.length === 0" class="mobile-empty-state">
+        <i class="pi pi-inbox"></i>
+        <span>No hay registros para mostrar</span>
+      </div>
+
+      <div *ngFor="let c of cajasFiltradas" class="caja-card-mobile">
+        <div class="caja-mobile-header">
+          <div class="caja-mobile-meta">
+            <span class="badge-semana">S{{ c.semana }}</span>
+            <div class="caja-mobile-title-group">
+              <span class="caja-mobile-fecha">{{ c.fecha }} · {{ getDayName(c.dia) }}</span>
+              <span class="caja-mobile-turno">{{ c.trabajo }}</span>
+            </div>
+          </div>
+          <div class="caja-mobile-total">
+            <span class="total-label">Total</span>
+            <span class="total-value">S/. {{ (c.plin + c.yape + c.efectivo + c.tarjeta) | number:'1.2-2' }}</span>
+          </div>
+        </div>
+
+        <div class="caja-mobile-pay-grid">
+          <div class="pay-item pay-plin">
+            <span class="pay-label">Plin</span>
+            <span class="pay-val">S/. {{ c.plin | number:'1.2-2' }}</span>
+          </div>
+          <div class="pay-item pay-yape">
+            <span class="pay-label">Yape</span>
+            <span class="pay-val">S/. {{ c.yape | number:'1.2-2' }}</span>
+          </div>
+          <div class="pay-item pay-efectivo">
+            <span class="pay-label">Efectivo</span>
+            <span class="pay-val">S/. {{ c.efectivo | number:'1.2-2' }}</span>
+          </div>
+          <div class="pay-item pay-tarjeta">
+            <span class="pay-label">Tarjeta</span>
+            <span class="pay-val">S/. {{ c.tarjeta | number:'1.2-2' }}</span>
+          </div>
+        </div>
+
+        <div class="caja-mobile-gastos-row">
+          <div class="gasto-chip">
+            <span class="gasto-label">Gastos</span>
+            <span class="gasto-val text-rose">S/. {{ c.gastos | number:'1.2-2' }}</span>
+          </div>
+          <div class="gasto-chip">
+            <span class="gasto-label">Gastos App</span>
+            <span class="gasto-val text-amber">S/. {{ (gastosAppValues[c.fecha] || 0) | number:'1.2-2' }}</span>
+          </div>
+        </div>
+
+        <div *ngIf="c.notas" class="caja-mobile-notas">
+          <i class="pi pi-comment"></i>
+          <span>{{ c.notas }}</span>
+        </div>
+
+        <div class="caja-mobile-footer">
+          <button type="button" class="badge-validacion"
+            [class.is-validado]="c.validado"
+            [class.is-pendiente]="!c.validado"
+            (click)="toggleValidacion(c)">
+            <i class="pi" [class.pi-check-circle]="c.validado" [class.pi-clock]="!c.validado"></i>
+            <span>{{ c.validado ? 'Validado' : 'Pendiente' }}</span>
+          </button>
+
+          <div class="caja-mobile-actions">
+            <button type="button" class="btn-mobile-caja btn-mc-edit" (click)="edit(c)">
+              <i class="pi pi-pencil"></i> Editar
+            </button>
+            <button type="button" class="btn-mobile-caja btn-mc-delete" (click)="delete(c.id!)">
+              <i class="pi pi-trash"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="cajasFiltradas.length > 0" class="mobile-total-summary">
+        <div class="summary-title">
+          <i class="pi pi-sigma"></i> Totales del Periodo
+        </div>
+        <div class="summary-grid">
+          <div class="summary-row">
+            <span>Plin:</span>
+            <strong>S/. {{ getTotalPlin() | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>Yape:</span>
+            <strong>S/. {{ getTotalYape() | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>Efectivo:</span>
+            <strong>S/. {{ getTotalEfectivo() | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>Tarjeta:</span>
+            <strong>S/. {{ getTotalTarjeta() | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>Gastos:</span>
+            <strong>S/. {{ getTotalGastos() | number:'1.2-2' }}</strong>
+          </div>
+          <div class="summary-row">
+            <span>Gastos App:</span>
+            <strong>S/. {{ getTotalGastosApp() | number:'1.2-2' }}</strong>
+          </div>
+        </div>
+        <div class="summary-row summary-neto">
+          <span>Total Recaudado:</span>
+          <strong class="text-total-highlight">S/. {{ getTotalGeneral() | number:'1.2-2' }}</strong>
+        </div>
+      </div>
     </div>
   </div>
 
