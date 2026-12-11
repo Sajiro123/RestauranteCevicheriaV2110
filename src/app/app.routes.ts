@@ -33,6 +33,7 @@ export const appRoutes: Routes = [
             { path: 'asistencia', loadChildren: () => import('./pages/modules/asistencia/asistencia.routes'), canActivate: [AuthGuard] },
             { path: 'planilla', loadComponent: () => import('./pages/modules/planilla/planilla.component').then(m => m.PlanillaComponent), canActivate: [AuthGuard] },
             { path: 'inventario', loadChildren: () => import('./pages/modules/inventario/inventario.routes'), canActivate: [AuthGuard] },
+            { path: 'tareas', loadChildren: () => import('./pages/modules/tareas/tareas.routes'), canActivate: [AuthGuard] },
             { path: 'productos', loadComponent: () => import('./pages/modules/configuracion/productos/productos.component').then((m) => m.ProductosComponent), canActivate: [AuthGuard] },
             { path: 'carta-menu', loadComponent: () => import('./pages/modules/carta-menu/carta-menu.component').then((m) => m.CartaMenuComponent), canActivate: [AuthGuard] },
             { path: 'carta-qr', loadComponent: () => import('./pages/modules/carta-qr-admin/carta-qr-admin.component').then((m) => m.CartaQrAdminComponent), canActivate: [AuthGuard] },

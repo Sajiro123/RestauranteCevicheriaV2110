@@ -27,13 +27,14 @@ const MENU_CACHE_VERSION = '4';
 const SECTION_DEFS: Array<{ id: string; label: string; routes: string[] }> = [
     { id: 'atencion', label: 'Atención', routes: ['uikit/mesas', 'carta-menu'] },
     { id: 'caja', label: 'Caja y Ventas', routes: ['uikit/apertura', 'caja', 'uikit/reportes'] },
-    { id: 'gestion', label: 'Gestión', routes: ['productos', 'inventario', 'asistencia', 'carta-qr'] },
+    { id: 'gestion', label: 'Gestión', routes: ['tareas', 'productos', 'inventario', 'asistencia', 'carta-qr'] },
     { id: 'sistema', label: 'Sistema', routes: ['uikit/configuration', 'uikit/configuracion', 'configuracion'] }
 ];
 
 const FALLBACK_ICONS: Record<string, string> = {
     'carta-menu': 'fa-solid fa-book-open',
     'carta-qr': 'pi pi-qrcode',
+    tareas: 'pi pi-check-square',
     productos: 'fa-solid fa-bowl-food',
     inventario: 'pi pi-box'
 };
@@ -198,9 +199,10 @@ export class AppMenu implements OnInit {
             });
         }
 
-        // El Administrador siempre ve Carta, Productos, Carta QR e Inventario aunque falte el permiso en BD
+        // El Administrador siempre ve Tareas, Carta, Productos, Carta QR e Inventario aunque falte el permiso en BD
         if (idperfil === 1) {
             const forced: Array<{ key: string; label: string }> = [
+                { key: 'tareas', label: 'Tareas' },
                 { key: 'carta-menu', label: 'Carta' },
                 { key: 'productos', label: 'Productos' },
                 { key: 'carta-qr', label: 'Carta QR y Buzón' },

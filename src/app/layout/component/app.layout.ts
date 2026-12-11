@@ -7,13 +7,14 @@ import { AppSidebar } from './app.sidebar';
 import { AppFooter } from './app.footer';
 import { AlertaWhatsappComponent } from './alerta-whatsapp.component';
 import { AlertaPedidoMesaComponent } from './alerta-pedido-mesa.component';
+import { AlertaTareasComponent } from './alerta-tareas.component';
 import { LayoutService } from '../service/layout.service';
 import { AuthService } from '../../services/auth.service';
 
 @Component({
     selector: 'app-layout',
     standalone: true,
-    imports: [CommonModule, AppTopbar, RouterModule, AppFooter, AppSidebar, AlertaWhatsappComponent, AlertaPedidoMesaComponent],
+    imports: [CommonModule, AppTopbar, RouterModule, AppFooter, AppSidebar, AlertaWhatsappComponent, AlertaPedidoMesaComponent, AlertaTareasComponent],
     template: `<div class="layout-wrapper" [ngClass]="containerClass">
         <app-topbar></app-topbar>
         <app-sidebar></app-sidebar>
@@ -26,6 +27,7 @@ import { AuthService } from '../../services/auth.service';
         <div class="layout-mask animate-fadein"></div>
         <app-alerta-whatsapp></app-alerta-whatsapp>
         <app-alerta-pedido-mesa></app-alerta-pedido-mesa>
+        <app-alerta-tareas></app-alerta-tareas>
     </div>`
 })
 export class AppLayout {

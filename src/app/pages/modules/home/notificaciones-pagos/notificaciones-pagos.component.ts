@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, interval } from 'rxjs';
+import { AuthService } from '../../../../services/auth.service';
 import {
     MetodoPagoDigital,
     PagoDigitalNotificacion,
@@ -97,6 +98,40 @@ const STORAGE_VOZ_KEY = 'pagos_voz_activa';
             <div class="flex-1 overflow-y-auto p-2.5 space-y-2.5 custom-scrollbar">
                 <!-- TAB 1: PENDIENTES -->
                 <ng-container *ngIf="tabActiva === 'pendientes'">
+                    <!-- Acción rápida de administrador para descartar varios pendientes -->
+                    <div *ngIf="esAdminEfectivo && pagosPendientes.length > 1"
+                        class="flex items-center justify-between gap-2 px-1 pb-0.5">
+                        <span class="text-[10.5px] font-semibold text-stone-400">
+                            {{ pagosPendientes.length }} sin asignar
+                        </span>
+                        <ng-container *ngIf="!confirmandoDescartarTodos; else confirmTodosTpl">
+                            <button type="button"
+                                class="btn-discard"
+                                [disabled]="descartandoTodos"
+                                (click)="confirmandoDescartarTodos = true">
+                                <i class="pi pi-trash text-[10px]"></i>
+                                <span>Descartar todos</span>
+                            </button>
+                        </ng-container>
+                        <ng-template #confirmTodosTpl>
+                            <div class="flex items-center gap-1">
+                                <span class="text-[10px] font-bold text-rose-300">¿Descartar todos?</span>
+                                <button type="button"
+                                    class="btn-discard-confirm"
+                                    [disabled]="descartandoTodos"
+                                    (click)="descartarTodosPendientes()">
+                                    {{ descartandoTodos ? '...' : 'Sí' }}
+                                </button>
+                                <button type="button"
+                                    class="btn-discard-cancel"
+                                    [disabled]="descartandoTodos"
+                                    (click)="confirmandoDescartarTodos = false">
+                                    No
+                                </button>
+                            </div>
+                        </ng-template>
+                    </div>
+
                     <div *ngFor="let pago of pagosPendientes" class="pago-dark-card" [ngClass]="'card-accent--' + pago.metodo">
                         <div class="pago-dark-card__top">
                             <span class="pago-toast__badge" [ngClass]="'badge--' + pago.metodo">
@@ -125,6 +160,35 @@ const STORAGE_VOZ_KEY = 'pagos_voz_activa';
                                 Monto distinto a las mesas abiertas
                             </div>
                         </div>
+
+                        <!-- Acción exclusiva para Administrador: descartar notificación -->
+                        <div *ngIf="esAdminEfectivo" class="mt-2.5 pt-2 border-t border-stone-800/80 flex items-center justify-end gap-1.5">
+                            <ng-container *ngIf="confirmandoDescartarId !== pago.id; else confirmSingleTpl">
+                                <button type="button"
+                                    class="btn-discard"
+                                    [disabled]="estaDescartando(pago.id)"
+                                    (click)="solicitarDescartar(pago.id)"
+                                    title="Descartar esta notificación de pago">
+                                    <i class="pi pi-ban text-[10px]"></i>
+                                    <span>Descartar</span>
+                                </button>
+                            </ng-container>
+                            <ng-template #confirmSingleTpl>
+                                <span class="text-[10.5px] font-bold text-rose-300 mr-auto">¿Descartar pago?</span>
+                                <button type="button"
+                                    class="btn-discard-confirm"
+                                    [disabled]="estaDescartando(pago.id)"
+                                    (click)="confirmarDescartar(pago.id)">
+                                    {{ estaDescartando(pago.id) ? '...' : 'Sí, descartar' }}
+                                </button>
+                                <button type="button"
+                                    class="btn-discard-cancel"
+                                    [disabled]="estaDescartando(pago.id)"
+                                    (click)="cancelarDescartar()">
+                                    No
+                                </button>
+                            </ng-template>
+                        </div>
                     </div>
 
                     <div *ngIf="pagosPendientes.length === 0"
@@ -136,6 +200,42 @@ const STORAGE_VOZ_KEY = 'pagos_voz_activa';
                         <span class="text-[11px] text-stone-400 leading-snug">
                             Aquí aparecerán los Yape / Plin / Interbank apenas lleguen
                         </span>
+                    </div>
+
+                    <!-- Historial colapsable de descartados hoy (solo Administrador) -->
+                    <div *ngIf="esAdminEfectivo && pagosDescartados.length > 0" class="pt-2 border-t border-stone-800/80">
+                        <button type="button"
+                            class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-[11px] font-bold text-stone-400 hover:text-stone-200 hover:bg-white/5 transition-colors cursor-pointer border-0 bg-transparent"
+                            (click)="mostrarDescartados = !mostrarDescartados">
+                            <span class="flex items-center gap-1.5">
+                                <i class="pi pi-eye-slash text-[10px]"></i>
+                                Descartados hoy ({{ pagosDescartados.length }})
+                            </span>
+                            <i class="pi text-[10px]" [ngClass]="mostrarDescartados ? 'pi-chevron-up' : 'pi-chevron-down'"></i>
+                        </button>
+
+                        <div *ngIf="mostrarDescartados" class="mt-2 space-y-2">
+                            <div *ngFor="let pago of pagosDescartados" class="pago-dark-card pago-dark-card--discarded">
+                                <div class="pago-dark-card__top">
+                                    <span class="pago-toast__badge" [ngClass]="'badge--' + pago.metodo">
+                                        {{ getEtiquetaOrigen(pago) }}
+                                    </span>
+                                    <span class="discarded-pill">Descartado</span>
+                                </div>
+                                <div class="flex items-baseline justify-between gap-2 mt-1">
+                                    <span class="text-base font-black text-stone-300 line-through tabular-nums">
+                                        S/ {{ pago.monto | number: '1.2-2' }}
+                                    </span>
+                                    <span class="pago-dark-card__time">{{ formatearHora(pago.created_at) }}</span>
+                                </div>
+                                <div class="pago-dark-card__sender">{{ pago.remitente }}</div>
+                                <div class="mt-2 pt-1.5 border-t border-stone-800 flex justify-end">
+                                    <button type="button" class="btn-restore" (click)="restaurarAPendiente(pago.id)">
+                                        <i class="pi pi-undo"></i> Devolver a pendientes
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </ng-container>
 
@@ -389,23 +489,97 @@ const STORAGE_VOZ_KEY = 'pagos_voz_activa';
             .btn-restore:hover {
                 background: rgba(56, 189, 248, 0.12);
             }
+            .btn-discard {
+                border: 1px solid rgba(244, 63, 94, 0.28);
+                background: rgba(244, 63, 94, 0.08);
+                color: #fda4af;
+                font-size: 11px;
+                font-weight: 700;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                padding: 3px 8px;
+                border-radius: 7px;
+                transition: background 0.15s ease, border-color 0.15s ease;
+            }
+            .btn-discard:hover:not(:disabled) {
+                background: rgba(244, 63, 94, 0.18);
+                border-color: rgba(244, 63, 94, 0.5);
+                color: #fecdd3;
+            }
+            .btn-discard:disabled,
+            .btn-discard-confirm:disabled,
+            .btn-discard-cancel:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
+            }
+            .btn-discard-confirm {
+                border: 0;
+                background: #e11d48;
+                color: #ffffff;
+                font-size: 10.5px;
+                font-weight: 800;
+                cursor: pointer;
+                padding: 3px 8px;
+                border-radius: 6px;
+            }
+            .btn-discard-confirm:hover:not(:disabled) {
+                background: #be123c;
+            }
+            .btn-discard-cancel {
+                border: 1px solid #334155;
+                background: transparent;
+                color: #cbd5e1;
+                font-size: 10.5px;
+                font-weight: 700;
+                cursor: pointer;
+                padding: 3px 8px;
+                border-radius: 6px;
+            }
+            .btn-discard-cancel:hover:not(:disabled) {
+                background: rgba(255, 255, 255, 0.08);
+            }
+            .pago-dark-card--discarded {
+                border-color: #292524;
+                border-left-color: #57534e;
+                background: #141416;
+                opacity: 0.85;
+            }
+            .discarded-pill {
+                margin-left: auto;
+                background: rgba(244, 63, 94, 0.15);
+                border: 1px solid rgba(244, 63, 94, 0.35);
+                color: #fda4af;
+                border-radius: 999px;
+                padding: 2px 8px;
+                font-size: 10px;
+                font-weight: 800;
+            }
         `
     ]
 })
 export class NotificacionesPagosComponent implements OnInit, OnDestroy {
     @Input() pedidosAbiertos: PedidoAbiertoResumen[] = [];
+    @Input() esAdministrador: boolean | null = null;
 
     pagosHoy: PagoDigitalNotificacion[] = [];
     alertasActivas: Array<{ pago: PagoDigitalNotificacion; timer?: any }> = [];
     tabActiva: 'pendientes' | 'asignados' = 'pendientes';
     refrescando = false;
     vozActiva = true;
+    confirmandoDescartarId: number | null = null;
+    descartandoIds = new Set<number>();
+    confirmandoDescartarTodos = false;
+    descartandoTodos = false;
+    mostrarDescartados = false;
 
     private subs: Subscription[] = [];
     private audioCtx: AudioContext | null = null;
 
     constructor(
         private pagoDigitalService: PagoDigitalService,
+        private authService: AuthService,
         private cd: ChangeDetectorRef
     ) {
         try {
@@ -439,12 +613,33 @@ export class NotificacionesPagosComponent implements OnInit, OnDestroy {
         this.pagoDigitalService.detenerMonitoreo();
     }
 
+    get esAdminEfectivo(): boolean {
+        if (this.esAdministrador !== null) {
+            return this.esAdministrador;
+        }
+        let user: any = this.authService.getCurrentUser();
+        if (!user) {
+            try {
+                user = JSON.parse(localStorage.getItem('currentUser') || 'null');
+            } catch {
+                user = null;
+            }
+        }
+        if (!user) return false;
+        const rol = String(user.rolNombre || user.rol || user.rolCodigo || '').toLowerCase();
+        return Number(user.idperfil) === 1 || !!user.esSuperadmin || !!user.esPropietario || rol.includes('admin');
+    }
+
     get pagosPendientes(): PagoDigitalNotificacion[] {
         return this.pagosHoy.filter((p) => p.estado === 'pendiente');
     }
 
     get pagosAsignados(): PagoDigitalNotificacion[] {
         return this.pagosHoy.filter((p) => p.estado === 'asignado');
+    }
+
+    get pagosDescartados(): PagoDigitalNotificacion[] {
+        return this.pagosHoy.filter((p) => p.estado === 'descartado');
     }
 
     async refrescar(): Promise<void> {
@@ -498,6 +693,57 @@ export class NotificacionesPagosComponent implements OnInit, OnDestroy {
 
     async restaurarAPendiente(pagoId: number): Promise<void> {
         await this.pagoDigitalService.actualizarEstadoPago(pagoId, 'pendiente');
+    }
+
+    estaDescartando(pagoId: number): boolean {
+        return this.descartandoIds.has(pagoId);
+    }
+
+    solicitarDescartar(pagoId: number): void {
+        if (!this.esAdminEfectivo) return;
+        this.confirmandoDescartarId = pagoId;
+    }
+
+    cancelarDescartar(): void {
+        this.confirmandoDescartarId = null;
+    }
+
+    async confirmarDescartar(pagoId: number): Promise<void> {
+        if (!this.esAdminEfectivo || this.descartandoIds.has(pagoId)) return;
+        this.descartandoIds.add(pagoId);
+        try {
+            const res = await this.pagoDigitalService.actualizarEstadoPago(pagoId, 'descartado');
+            if (res.success) {
+                this.cerrarAlerta(pagoId);
+                if (this.confirmandoDescartarId === pagoId) {
+                    this.confirmandoDescartarId = null;
+                }
+            }
+        } finally {
+            this.descartandoIds.delete(pagoId);
+            this.cd.detectChanges();
+        }
+    }
+
+    async descartarTodosPendientes(): Promise<void> {
+        if (!this.esAdminEfectivo || this.descartandoTodos) return;
+        const ids = this.pagosPendientes.map((p) => p.id);
+        if (ids.length === 0) {
+            this.confirmandoDescartarTodos = false;
+            return;
+        }
+        this.descartandoTodos = true;
+        try {
+            const res = await this.pagoDigitalService.actualizarEstadoPagos(ids, 'descartado');
+            if (res.success) {
+                ids.forEach((id) => this.cerrarAlerta(id));
+                this.confirmandoDescartarTodos = false;
+                this.confirmandoDescartarId = null;
+            }
+        } finally {
+            this.descartandoTodos = false;
+            this.cd.detectChanges();
+        }
     }
 
     getEtiquetaOrigen(pago: PagoDigitalNotificacion): string {

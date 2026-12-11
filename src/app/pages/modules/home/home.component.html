@@ -157,7 +157,8 @@
         <div *ngIf="!isDeliveryCollapsed && rightSidebarTab === 'pagos'" class="flex-1 overflow-hidden flex flex-col">
             <app-notificaciones-pagos
                 class="flex-1 min-h-0 flex flex-col"
-                [pedidosAbiertos]="pedidosAbiertosResumen">
+                [pedidosAbiertos]="pedidosAbiertosResumen"
+                [esAdministrador]="esAdministrador">
             </app-notificaciones-pagos>
         </div>
 

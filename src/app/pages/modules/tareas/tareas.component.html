@@ -1,0 +1,490 @@
+<p-toast></p-toast>
+<p-confirmDialog></p-confirmDialog>
+
+<div class="tk-page">
+    <!-- CABECERA -->
+    <header class="tk-header">
+        <div class="tk-header__left">
+            <div class="tk-header__icon"><i class="pi pi-check-square"></i></div>
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h1 class="tk-header__title">Tareas y Recordatorios</h1>
+                    <span *ngIf="!modoLocal" class="tk-badge tk-badge--green"><i class="pi pi-cloud"></i> Sincronizado</span>
+                    <span *ngIf="modoLocal" class="tk-badge tk-badge--amber"><i class="pi pi-database"></i> Solo en este equipo</span>
+                </div>
+                <p class="tk-header__subtitle">
+                    Anota lo que no puedes olvidar (comprar platos, arreglar la pared…) y el sistema te lo recuerda en el momento justo.
+                </p>
+            </div>
+        </div>
+
+        <div class="tk-header__actions">
+            <button type="button" class="tk-btn tk-btn--outline" (click)="abrirConfigCelular()" title="Configurar recordatorios por WhatsApp y Correo">
+                <i class="pi pi-mobile"></i>
+                <span>Avisos al celular</span>
+                <span class="tk-dot" [class.is-on]="tieneCanalCelularActivo"></span>
+            </button>
+            <button type="button" class="tk-btn tk-btn--outline" (click)="alternarVoz()" [title]="vozActiva ? 'Desactivar aviso por voz' : 'Activar aviso por voz'">
+                <i class="pi" [ngClass]="vozActiva ? 'pi-volume-up' : 'pi-volume-off'"></i>
+                <span>Voz {{ vozActiva ? 'activa' : 'apagada' }}</span>
+            </button>
+            <button *ngIf="permisoNotif === 'default'" type="button" class="tk-btn tk-btn--outline" (click)="activarNotificaciones()">
+                <i class="pi pi-bell"></i>
+                <span>Avisos del navegador</span>
+            </button>
+            <button type="button" class="tk-btn tk-btn--outline" (click)="probarAviso()" title="Escucha y mira cómo te llegará un recordatorio">
+                <i class="pi pi-send"></i>
+                <span>Probar aviso</span>
+            </button>
+            <button type="button" class="tk-btn tk-btn--primary" (click)="abrirDialogo()">
+                <i class="pi pi-plus"></i>
+                <span>Nueva tarea</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- AVISOS DE ESTADO -->
+    <div *ngIf="modoLocal" class="tk-notice tk-notice--amber">
+        <i class="pi pi-exclamation-triangle"></i>
+        <div>
+            <strong>Tus tareas se guardan solo en este navegador.</strong>
+            La tabla <code>tarea</code> aún no existe en Supabase. Ejecuta
+            <code>supabase/migrations/20261211000000_create_tareas_recordatorios.sql</code> en el SQL Editor para sincronizarlas entre equipos.
+        </div>
+    </div>
+
+    <div *ngIf="!modoLocal && !cargando && localesPendientes > 0" class="tk-notice tk-notice--blue">
+        <i class="pi pi-cloud-upload"></i>
+        <div>
+            Tienes <strong>{{ localesPendientes }}</strong> tarea(s) guardadas solo en este equipo.
+        </div>
+        <button type="button" class="tk-btn tk-btn--sm tk-btn--primary" (click)="subirLocales()" [disabled]="subiendoLocales">
+            <i class="pi" [ngClass]="subiendoLocales ? 'pi-spin pi-spinner' : 'pi-cloud-upload'"></i>
+            <span>Subir a Supabase</span>
+        </button>
+    </div>
+
+    <!-- CAPTURA RÁPIDA -->
+    <section class="tk-quick">
+        <div class="tk-quick__row">
+            <i class="pi pi-plus tk-quick__plus"></i>
+            <input
+                #quickInput
+                class="tk-quick__input"
+                type="text"
+                maxlength="160"
+                [(ngModel)]="quickTitulo"
+                (keyup.enter)="agregarRapida()"
+                placeholder="¿Qué no quieres olvidar? Ej: Comprar platos y vasos"
+                aria-label="Nueva tarea" />
+            <div class="tk-quick__when" role="group" aria-label="Para cuándo">
+                <button
+                    *ngFor="let c of cuandoOpciones"
+                    type="button"
+                    class="tk-when-btn"
+                    [class.is-active]="quickCuando === c.value"
+                    (click)="quickCuando = c.value">
+                    {{ c.label }}
+                </button>
+            </div>
+            <button type="button" class="tk-btn tk-btn--primary" [disabled]="!quickTitulo.trim() || guardandoRapida" (click)="agregarRapida()">
+                <i class="pi" [ngClass]="guardandoRapida ? 'pi-spin pi-spinner' : 'pi-check'"></i>
+                <span>Anotar</span>
+            </button>
+        </div>
+        <div class="tk-quick__templates">
+            <span class="tk-quick__hint">Sugerencias:</span>
+            <button *ngFor="let p of plantillas" type="button" class="tk-chip" (click)="usarPlantilla(p)">
+                <i class="pi" [ngClass]="p.icon"></i>
+                {{ p.titulo }}
+            </button>
+        </div>
+    </section>
+
+    <!-- RESUMEN -->
+    <section class="tk-kpis">
+        <button type="button" class="tk-kpi tk-kpi--rose" [class.is-active]="tab === 'vencidas'" (click)="cambiarTab('vencidas')">
+            <i class="pi pi-exclamation-triangle"></i>
+            <div>
+                <span class="tk-kpi__value">{{ contadores.vencidas }}</span>
+                <span class="tk-kpi__label">Vencidas</span>
+            </div>
+        </button>
+        <button type="button" class="tk-kpi tk-kpi--amber" [class.is-active]="tab === 'hoy'" (click)="cambiarTab('hoy')">
+            <i class="pi pi-sun"></i>
+            <div>
+                <span class="tk-kpi__value">{{ contadores.hoy }}</span>
+                <span class="tk-kpi__label">Para hoy</span>
+            </div>
+        </button>
+        <button type="button" class="tk-kpi tk-kpi--blue" [class.is-active]="tab === 'proximas'" (click)="cambiarTab('proximas')">
+            <i class="pi pi-calendar"></i>
+            <div>
+                <span class="tk-kpi__value">{{ contadores.proximas }}</span>
+                <span class="tk-kpi__label">Próximas</span>
+            </div>
+        </button>
+        <button type="button" class="tk-kpi tk-kpi--green" [class.is-active]="tab === 'hechas'" (click)="cambiarTab('hechas')">
+            <i class="pi pi-check-circle"></i>
+            <div>
+                <span class="tk-kpi__value">{{ contadores.hechasSemana }}</span>
+                <span class="tk-kpi__label">Hechas (7 días)</span>
+            </div>
+        </button>
+    </section>
+
+    <!-- FILTROS -->
+    <section class="tk-toolbar">
+        <nav class="tk-tabs" aria-label="Vistas">
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'pendientes'" (click)="cambiarTab('pendientes')">
+                Pendientes <span class="tk-tab__count">{{ contadores.pendientes }}</span>
+            </button>
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'vencidas'" (click)="cambiarTab('vencidas')">
+                Vencidas <span class="tk-tab__count">{{ contadores.vencidas }}</span>
+            </button>
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'hoy'" (click)="cambiarTab('hoy')">
+                Hoy <span class="tk-tab__count">{{ contadores.hoy }}</span>
+            </button>
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'proximas'" (click)="cambiarTab('proximas')">
+                Próximas <span class="tk-tab__count">{{ contadores.proximas }}</span>
+            </button>
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'sin_fecha'" (click)="cambiarTab('sin_fecha')">
+                Sin fecha <span class="tk-tab__count">{{ contadores.sin_fecha }}</span>
+            </button>
+            <button type="button" class="tk-tab" [class.is-active]="tab === 'hechas'" (click)="cambiarTab('hechas')">Hechas</button>
+        </nav>
+
+        <div class="tk-filters">
+            <div class="tk-cats">
+                <button type="button" class="tk-chip" [class.is-active]="filtroCategoria === 'todas'" (click)="filtroCategoria = 'todas'; recalcular()">Todas</button>
+                <button
+                    *ngFor="let c of categorias"
+                    type="button"
+                    class="tk-chip"
+                    [class.is-active]="filtroCategoria === c.value"
+                    (click)="filtroCategoria = c.value; recalcular()">
+                    <i class="pi" [ngClass]="c.icon"></i>
+                    {{ c.label }}
+                </button>
+            </div>
+            <div class="tk-search">
+                <i class="pi pi-search"></i>
+                <input type="text" [(ngModel)]="busqueda" (ngModelChange)="recalcular()" placeholder="Buscar tarea…" aria-label="Buscar tarea" />
+            </div>
+        </div>
+    </section>
+
+    <!-- LISTADO -->
+    <section class="tk-list">
+        <div *ngIf="cargando" class="tk-empty">
+            <i class="pi pi-spin pi-spinner"></i>
+            <strong>Cargando tareas…</strong>
+        </div>
+
+        <ng-container *ngIf="!cargando">
+            <ng-container *ngFor="let g of grupos">
+                <div class="tk-group" [ngClass]="'tk-group--' + g.clave">
+                    <i class="pi" [ngClass]="g.icon"></i>
+                    <span>{{ g.titulo }}</span>
+                    <span class="tk-group__count">{{ g.items.length }}</span>
+                </div>
+
+                <article
+                    *ngFor="let t of g.items; trackBy: trackById"
+                    class="tk-task"
+                    [ngClass]="['tk-task--' + t.prioridad, 'tk-task--' + g.clave]"
+                    [class.is-done]="t.estado === 'hecha'">
+                    <button
+                        type="button"
+                        class="tk-check"
+                        [class.is-checked]="t.estado === 'hecha'"
+                        (click)="toggleHecha(t)"
+                        [attr.aria-label]="t.estado === 'hecha' ? 'Volver a pendiente' : 'Marcar como hecha'"
+                        [title]="t.estado === 'hecha' ? 'Volver a pendiente' : 'Marcar como hecha'">
+                        <i class="pi pi-check"></i>
+                    </button>
+
+                    <div class="tk-task__body" (click)="editar(t)">
+                        <div class="tk-task__title">{{ t.titulo }}</div>
+                        <div class="tk-task__meta">
+                            <span *ngIf="etiquetaFecha(t) as et" class="tk-pill tk-pill--when" [ngClass]="'tk-pill--' + g.clave">
+                                <i class="pi pi-clock"></i>{{ et }}
+                            </span>
+                            <span class="tk-pill tk-cat" [ngClass]="'tk-cat--' + t.categoria">
+                                <i class="pi" [ngClass]="iconoCategoria(t.categoria)"></i>{{ nombreCategoria(t.categoria) }}
+                            </span>
+                            <span *ngIf="t.prioridad === 'alta'" class="tk-pill tk-pill--prio"><i class="pi pi-flag-fill"></i>Prioridad alta</span>
+                            <span *ngIf="t.repeticion !== 'ninguna'" class="tk-pill"><i class="pi pi-refresh"></i>{{ nombreRepeticion(t.repeticion) }}</span>
+                            <span *ngIf="t.checklist.length" class="tk-pill"><i class="pi pi-list"></i>{{ hechosChecklist(t) }}/{{ t.checklist.length }}</span>
+                            <span *ngIf="t.responsable" class="tk-pill"><i class="pi pi-user"></i>{{ t.responsable }}</span>
+                        </div>
+                        <p *ngIf="t.descripcion" class="tk-task__desc">{{ t.descripcion }}</p>
+                    </div>
+
+                    <div class="tk-task__actions">
+                        <button
+                            *ngIf="t.estado === 'pendiente'"
+                            type="button"
+                            class="tk-icon-btn tk-icon-btn--whatsapp"
+                            [disabled]="enviandoTareaIds.has(t.idtarea)"
+                            (click)="enviarTareaAlCelular(t)"
+                            title="Enviar recordatorio a mi celular (WhatsApp / Correo)"
+                            aria-label="Enviar recordatorio a mi celular">
+                            <i class="pi" [ngClass]="enviandoTareaIds.has(t.idtarea) ? 'pi-spin pi-spinner' : 'pi-whatsapp'"></i>
+                        </button>
+                        <button *ngIf="puedePosponer(t)" type="button" class="tk-icon-btn" (click)="paraManana(t)" title="Pasar para mañana" aria-label="Pasar para mañana">
+                            <i class="pi pi-forward"></i>
+                        </button>
+                        <button type="button" class="tk-icon-btn" (click)="editar(t)" title="Editar" aria-label="Editar">
+                            <i class="pi pi-pencil"></i>
+                        </button>
+                        <button type="button" class="tk-icon-btn tk-icon-btn--danger" (click)="confirmarEliminar(t)" title="Eliminar" aria-label="Eliminar">
+                            <i class="pi pi-trash"></i>
+                        </button>
+                    </div>
+
+                    <ul *ngIf="t.checklist.length && t.estado === 'pendiente'" class="tk-checklist">
+                        <li *ngFor="let c of t.checklist; let i = index">
+                            <label>
+                                <input type="checkbox" [checked]="c.hecho" (change)="toggleItem(t, i)" />
+                                <span [class.is-done]="c.hecho">{{ c.texto }}</span>
+                            </label>
+                        </li>
+                    </ul>
+                </article>
+            </ng-container>
+
+            <div *ngIf="totalVisibles === 0" class="tk-empty">
+                <i class="pi" [ngClass]="contadores.pendientes === 0 && tab !== 'hechas' ? 'pi-check-circle' : 'pi-inbox'"></i>
+                <strong>
+                    {{
+                        tab === 'hechas'
+                            ? 'Aún no completas tareas'
+                            : contadores.pendientes === 0
+                              ? 'Todo al día. ¡Nada pendiente!'
+                              : 'No hay tareas en esta vista'
+                    }}
+                </strong>
+                <span>Escribe arriba lo que necesitas hacer y te lo recordaremos.</span>
+            </div>
+        </ng-container>
+    </section>
+</div>
+
+<!-- DIÁLOGO CREAR / EDITAR -->
+<p-dialog
+    [(visible)]="dialogVisible"
+    [modal]="true"
+    [draggable]="false"
+    [dismissableMask]="true"
+    [style]="{ width: 'min(660px, 96vw)' }"
+    [header]="editando ? 'Editar tarea' : 'Nueva tarea'">
+    <div class="tk-form">
+        <div class="tk-field">
+            <label for="tk-titulo">¿Qué hay que hacer?</label>
+            <input id="tk-titulo" type="text" class="tk-input" [(ngModel)]="form.titulo" maxlength="160" placeholder="Ej: Comprar 24 platos hondos" (keyup.enter)="guardarDialogo()" />
+        </div>
+
+        <div class="tk-field">
+            <label for="tk-desc">Detalle (opcional)</label>
+            <textarea id="tk-desc" class="tk-input" rows="2" [(ngModel)]="form.descripcion" placeholder="Dónde comprar, medidas, a quién llamar…"></textarea>
+        </div>
+
+        <div class="tk-form__grid">
+            <div class="tk-field">
+                <label for="tk-cat">Categoría</label>
+                <select id="tk-cat" class="tk-input" [(ngModel)]="form.categoria">
+                    <option *ngFor="let c of categorias" [ngValue]="c.value">{{ c.label }}</option>
+                </select>
+            </div>
+            <div class="tk-field">
+                <label for="tk-prio">Prioridad</label>
+                <select id="tk-prio" class="tk-input" [(ngModel)]="form.prioridad">
+                    <option *ngFor="let p of prioridades" [ngValue]="p.value">{{ p.label }}</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="tk-field">
+            <label>¿Cuándo te lo recordamos?</label>
+            <div class="tk-form__chips">
+                <button type="button" class="tk-chip" (click)="fijarFecha('hoy')">Hoy</button>
+                <button type="button" class="tk-chip" (click)="fijarFecha('manana')">Mañana</button>
+                <button type="button" class="tk-chip" (click)="fijarFecha('semana')">En 1 semana</button>
+                <button type="button" class="tk-chip" (click)="fijarFecha('ninguna')">Sin fecha</button>
+            </div>
+            <div class="tk-form__grid">
+                <input type="date" class="tk-input" [(ngModel)]="form.fecha_limite" aria-label="Fecha límite" />
+                <input type="time" class="tk-input" [(ngModel)]="form.hora_limite" aria-label="Hora del recordatorio" />
+            </div>
+            <div class="tk-form__chips">
+                <span class="tk-quick__hint">Hora:</span>
+                <button *ngFor="let h of horasRapidas" type="button" class="tk-chip" [class.is-active]="form.hora_limite === h" (click)="form.hora_limite = h">{{ h }}</button>
+                <button type="button" class="tk-chip" (click)="form.hora_limite = ''">Sin hora</button>
+            </div>
+            <small class="tk-hint">Con hora, te aparece un aviso con sonido en ese momento y se repite hasta que la marques como hecha.</small>
+        </div>
+
+        <div class="tk-field">
+            <label for="tk-rep">Repetir</label>
+            <select id="tk-rep" class="tk-input" [(ngModel)]="form.repeticion">
+                <option *ngFor="let r of repeticiones" [ngValue]="r.value">{{ r.label }}</option>
+            </select>
+            <small *ngIf="form.repeticion !== 'ninguna'" class="tk-hint">Al marcarla como hecha, se crea sola la siguiente.</small>
+        </div>
+
+        <div class="tk-field">
+            <label for="tk-resp">Responsable (opcional)</label>
+            <input id="tk-resp" type="text" class="tk-input" [(ngModel)]="form.responsable" maxlength="80" placeholder="Ej: Maria" />
+        </div>
+
+        <div class="tk-field">
+            <label>Notificaciones al celular para esta tarea</label>
+            <div class="tk-form__chips">
+                <label class="tk-check-inline">
+                    <input type="checkbox" [(ngModel)]="form.notificar_whatsapp" />
+                    <i class="pi pi-whatsapp text-emerald-600"></i>
+                    <span>WhatsApp</span>
+                </label>
+                <label class="tk-check-inline">
+                    <input type="checkbox" [(ngModel)]="form.notificar_email" />
+                    <i class="pi pi-envelope text-sky-600"></i>
+                    <span>Correo</span>
+                </label>
+            </div>
+        </div>
+
+        <div class="tk-field">
+            <label for="tk-item">Lista de pasos / compras (opcional)</label>
+            <div class="tk-form__add">
+                <input id="tk-item" type="text" class="tk-input" [(ngModel)]="nuevoItemTexto" (keyup.enter)="agregarItem()" placeholder="Ej: 12 platos llanos" maxlength="120" />
+                <button type="button" class="tk-btn tk-btn--outline tk-btn--sm" (click)="agregarItem()" [disabled]="!nuevoItemTexto.trim()">
+                    <i class="pi pi-plus"></i>
+                    <span>Agregar</span>
+                </button>
+            </div>
+            <ul *ngIf="form.checklist.length" class="tk-form__items">
+                <li *ngFor="let c of form.checklist; let i = index">
+                    <label>
+                        <input type="checkbox" [(ngModel)]="c.hecho" />
+                        <span [class.is-done]="c.hecho">{{ c.texto }}</span>
+                    </label>
+                    <button type="button" class="tk-icon-btn tk-icon-btn--danger" (click)="quitarItem(i)" aria-label="Quitar">
+                        <i class="pi pi-times"></i>
+                    </button>
+                </li>
+            </ul>
+        </div>
+
+        <div class="tk-form__footer">
+            <button type="button" class="tk-btn tk-btn--outline" (click)="dialogVisible = false">Cancelar</button>
+            <button type="button" class="tk-btn tk-btn--primary" (click)="guardarDialogo()" [disabled]="guardando">
+                <i class="pi" [ngClass]="guardando ? 'pi-spin pi-spinner' : 'pi-check'"></i>
+                <span>{{ editando ? 'Guardar cambios' : 'Crear tarea' }}</span>
+            </button>
+        </div>
+    </div>
+</p-dialog>
+
+<!-- DIÁLOGO CONFIGURAR AVISOS AL CELULAR (WHATSAPP Y CORREO) -->
+<p-dialog
+    [(visible)]="configCelularVisible"
+    [modal]="true"
+    [draggable]="false"
+    [dismissableMask]="true"
+    [style]="{ width: 'min(560px, 96vw)' }"
+    header="Recordatorios al celular (WhatsApp y Correo)">
+    <div class="tk-form">
+        <div *ngIf="configTablaFaltante" class="tk-notice tk-notice--amber">
+            <i class="pi pi-exclamation-triangle"></i>
+            <div>
+                Falta ejecutar <code>supabase/migrations/20261211000100_add_tareas_celular_notificaciones.sql</code> y desplegar la Edge Function
+                <code>enviar-recordatorios-tareas</code> en Supabase para que los envíos corran automáticamente aunque cierres el sistema.
+            </div>
+        </div>
+
+        <!-- WHATSAPP -->
+        <div class="tk-channel-box">
+            <div class="tk-channel-box__head">
+                <div class="flex items-center gap-2">
+                    <i class="pi pi-whatsapp text-emerald-600 text-lg"></i>
+                    <strong>WhatsApp</strong>
+                </div>
+                <label class="tk-switch">
+                    <input type="checkbox" [(ngModel)]="configCelular.whatsapp_activo" />
+                    <span>{{ configCelular.whatsapp_activo ? 'Activado' : 'Desactivado' }}</span>
+                </label>
+            </div>
+            <div class="tk-form__add">
+                <input
+                    type="tel"
+                    class="tk-input"
+                    [(ngModel)]="configCelular.whatsapp_telefono"
+                    placeholder="Tu celular (ej: 991687503 o 51991687503)" />
+                <button type="button" class="tk-btn tk-btn--outline tk-btn--sm" (click)="probarWhatsApp()" [disabled]="probandoWhatsApp">
+                    <i class="pi" [ngClass]="probandoWhatsApp ? 'pi-spin pi-spinner' : 'pi-send'"></i>
+                    <span>Probar</span>
+                </button>
+            </div>
+            <small class="tk-hint">
+                Usa la API de WhatsApp del restaurante. Si pasaron más de 24 h sin escribirle al bot, envíale un "Hola" al número del bot para recibir texto libre al instante.
+            </small>
+        </div>
+
+        <!-- CORREO -->
+        <div class="tk-channel-box">
+            <div class="tk-channel-box__head">
+                <div class="flex items-center gap-2">
+                    <i class="pi pi-envelope text-sky-600 text-lg"></i>
+                    <strong>Correo electrónico</strong>
+                </div>
+                <label class="tk-switch">
+                    <input type="checkbox" [(ngModel)]="configCelular.email_activo" />
+                    <span>{{ configCelular.email_activo ? 'Activado' : 'Desactivado' }}</span>
+                </label>
+            </div>
+            <div class="tk-form__add">
+                <input
+                    type="email"
+                    class="tk-input"
+                    [(ngModel)]="configCelular.email_destino"
+                    placeholder="tucorreo@gmail.com" />
+                <button type="button" class="tk-btn tk-btn--outline tk-btn--sm" (click)="probarEmail()" [disabled]="probandoEmail">
+                    <i class="pi" [ngClass]="probandoEmail ? 'pi-spin pi-spinner' : 'pi-send'"></i>
+                    <span>Probar</span>
+                </button>
+            </div>
+            <small class="tk-hint">
+                Llega siempre a tu celular aunque pasen días. Requiere configurar el secreto <code>RESEND_API_KEY</code> en Supabase Edge Functions.
+            </small>
+        </div>
+
+        <!-- RESUMEN DIARIO -->
+        <div class="tk-channel-box">
+            <div class="tk-channel-box__head">
+                <div class="flex items-center gap-2">
+                    <i class="pi pi-clock text-amber-600 text-lg"></i>
+                    <strong>Resumen diario automático</strong>
+                </div>
+            </div>
+            <div class="tk-form__add items-center">
+                <input type="time" class="tk-input" [(ngModel)]="configCelular.hora_resumen" aria-label="Hora del resumen diario" />
+                <button type="button" class="tk-btn tk-btn--outline tk-btn--sm" (click)="enviarResumenAhora()" [disabled]="enviandoResumen">
+                    <i class="pi" [ngClass]="enviandoResumen ? 'pi-spin pi-spinner' : 'pi-bolt'"></i>
+                    <span>Revisar y enviar ahora</span>
+                </button>
+            </div>
+            <small class="tk-hint">
+                Cada día a esta hora te enviaremos un solo mensaje con las tareas vencidas y las que tocan hoy (además del aviso exacto cuando una tarea tiene hora).
+            </small>
+        </div>
+
+        <div class="tk-form__footer">
+            <button type="button" class="tk-btn tk-btn--outline" (click)="configCelularVisible = false">Cerrar</button>
+            <button type="button" class="tk-btn tk-btn--primary" (click)="guardarConfigCelular()" [disabled]="guardandoConfig">
+                <i class="pi" [ngClass]="guardandoConfig ? 'pi-spin pi-spinner' : 'pi-check'"></i>
+                <span>Guardar configuración</span>
+            </button>
+        </div>
+    </div>
+</p-dialog>
