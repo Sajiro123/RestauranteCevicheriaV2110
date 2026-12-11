@@ -14,12 +14,13 @@
     <!-- Filter Panel -->
     <div class="page-header" style="justify-content: flex-start;">
 
-        <div class="filter-group">
+        <div class="filter-group filter-date-group">
             <span class="filter-label">Rango de Fechas (Desde - Hasta)</span>
             <p-datepicker [(ngModel)]="rangoFechasFiltro" selectionMode="range" [readonlyInput]="false"
                 dateFormat="dd/mm/yy" [showIcon]="true" placeholder="Desde - Hasta"
                 (onSelect)="onRangoFechasSelect()" (ngModelChange)="onRangoFechasSelect()"
-                (onClearClick)="onClearRangoFechas()" [showButtonBar]="true" [style]="{ 'min-width': '260px' }">
+                (onClearClick)="onClearRangoFechas()" [showButtonBar]="true" [appendTo]="'body'"
+                [style]="{ 'width': '100%' }">
             </p-datepicker>
         </div>
         <div class="filter-group autocomplete-container" style="position: relative;">
@@ -136,7 +137,7 @@
                                 (click)="editarPlanilla(p)">
                                 <i class="pi pi-pencil"></i>
                             </button>
-                            <button class="btn-edit" title="Descargar PDF" (click)="descargarPDF(p)"
+                            <button class="btn-edit" title="Previsualizar PDF" (click)="previsualizarPDF(p)"
                                 style="background: #1d4ed8; color: #fff; padding: 6px; border: none; border-radius: 4px; cursor: pointer;">
                                 <i class="pi pi-file-pdf"></i>
                             </button>
@@ -235,7 +236,7 @@
                     <button type="button" class="btn-mobile-action btn-m-edit" (click)="editarPlanilla(p)">
                         <i class="pi pi-pencil"></i> Editar
                     </button>
-                    <button type="button" class="btn-mobile-action btn-m-pdf" (click)="descargarPDF(p)">
+                    <button type="button" class="btn-mobile-action btn-m-pdf" (click)="previsualizarPDF(p)">
                         <i class="pi pi-file-pdf"></i> PDF
                     </button>
                     <button type="button" class="btn-mobile-action btn-m-delete" (click)="eliminarPlanilla(p)">
@@ -324,61 +325,53 @@
                 <i class="pi pi-pencil"></i> Modo Edición. Modifique los valores y guarde los cambios.
             </p>
 
-            <div
-                style="max-height: 55vh; overflow-y: auto; padding-right: 0.5rem; display: flex; flex-direction: column; gap: 1rem;">
-                <div *ngFor="let p of planillasGeneradas"
-                    style="border: 1px solid #e2e8f0; border-radius: 8px; padding: 1.25rem; background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
-                    <div
-                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid #f1f5f9;">
-                        <div style="display: flex; align-items: center; gap: 10px;">
+            <div class="calc-cards-scroll">
+                <div *ngFor="let p of planillasGeneradas" class="calc-employee-card">
+                    <div class="calc-card-header">
+                        <div class="calc-card-user">
                             <img alt="Avatar"
                                 src="https://ui-avatars.com/api/?name={{p.nombre_persona}}&background=random"
-                                style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover;">
-                            <div>
-                                <span
-                                    style="font-weight: 700; font-size: 1.1rem; color: #1e293b; display: block;">{{p.nombre_persona}}</span>
-                                <span style="font-size: 0.75rem; color: #64748b;">{{p.cargo_persona}}</span>
+                                class="calc-card-avatar">
+                            <div class="calc-card-user-meta">
+                                <span class="calc-card-name">{{p.nombre_persona}}</span>
+                                <span class="calc-card-role">{{p.cargo_persona}}</span>
                             </div>
                         </div>
-                        <div style="text-align: right;">
-                            <span
-                                style="font-size: 0.75rem; color: #64748b; display: block; text-transform: uppercase; letter-spacing: 0.5px;">Neto
-                                a Pagar</span>
-                            <span style="font-weight: 800; font-size: 1.4rem; color: #059669;">S/ {{p.monto_neto |
-                                number:'1.2-2'}}</span>
+                        <div class="calc-card-neto">
+                            <span class="calc-neto-label">Neto a Pagar</span>
+                            <span class="calc-neto-value">S/ {{p.monto_neto | number:'1.2-2'}}</span>
                         </div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1rem;">
+                    <div class="calc-grid-3">
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600;">Salario Base</label>
+                            <label>Salario Base</label>
                             <input type="number" class="field-input" [(ngModel)]="p.salario"
                                 (ngModelChange)="recalcularNeto(p)">
                         </div>
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600;">Frecuencia Pago</label>
+                            <label>Frecuencia Pago</label>
                             <input type="text" class="field-input readonly" [(ngModel)]="p.frecuencia">
                         </div>
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600;">Días Trabajados</label>
+                            <label>Días Trabajados</label>
                             <input type="number" class="field-input readonly" disabled [(ngModel)]="p.dias_trabajados">
                         </div>
                     </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1rem;">
+                    <div class="calc-grid-4">
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600; color: #b91c1c;">Faltas (Días)</label>
+                            <label class="label-danger">Faltas (Días)</label>
                             <input type="number" class="field-input" [(ngModel)]="p.faltas"
                                 (ngModelChange)="recalcularNeto(p)">
                         </div>
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600; color: #b91c1c;">Tardanzas
-                                (Cant.)</label>
+                            <label class="label-danger">Tardanzas (Cant.)</label>
                             <input type="number" class="field-input" [(ngModel)]="p.tardanzas_cantidad_dias"
                                 (ngModelChange)="recalcularNeto(p)">
                         </div>
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600; color: #b91c1c;">Descuento (S/)</label>
+                            <label class="label-danger">Descuento (S/)</label>
                             <input type="number" class="field-input" [(ngModel)]="p.descuento"
                                 (ngModelChange)="recalcularNeto(p)">
                         </div>
@@ -391,17 +384,17 @@
                         </div> -->
                     </div>
 
-                    <div style="display: grid; grid-template-columns: repeat(1, 1fr); gap: 1rem; margin-bottom: 1rem;">
+                    <div class="calc-grid-1">
                         <div class="form-field">
-                            <label style="font-size: 0.75rem; font-weight: 600; color: #059669;">Extra (S/)</label>
+                            <label class="label-success">Extra (S/)</label>
                             <input type="number" class="field-input" [(ngModel)]="p.extra"
                                 (ngModelChange)="recalcularNeto(p)">
                         </div>
                     </div>
 
                     <div class="form-field" style="margin-bottom: 0;">
-                        <label style="font-size: 0.75rem; font-weight: 12000;">Observaciones</label>
-                        <textarea class="field-input" style="min-height: 100px; resize: vertical;"
+                        <label>Observaciones</label>
+                        <textarea class="field-input" style="min-height: 90px; resize: vertical;"
                             [(ngModel)]="p.observacion"
                             placeholder="Agregue notas o justificaciones (opcional)..."></textarea>
                     </div>
@@ -417,6 +410,55 @@
             </div>
         </div>
     </div>
+</p-dialog>
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║              MODAL — PREVISUALIZACIÓN DE PDF                 ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<p-dialog [(visible)]="displayPdfModal" [modal]="true"
+    [style]="{ width: '920px', maxWidth: '96vw' }" [draggable]="false" [resizable]="false"
+    styleClass="pdf-preview-dialog" (onHide)="limpiarPdfPreview()">
+
+    <ng-template pTemplate="header">
+        <div class="pdf-preview-title-wrap">
+            <span class="pdf-preview-badge"><i class="pi pi-file-pdf"></i></span>
+            <div>
+                <div class="pdf-preview-title">Vista Previa — Nota de Pago</div>
+                <div class="pdf-preview-subtitle" *ngIf="pdfPreviewEmpleado">{{ pdfPreviewEmpleado }}</div>
+            </div>
+        </div>
+    </ng-template>
+
+    <div class="pdf-preview-body">
+        <div *ngIf="cargandoPdfPreview" class="pdf-preview-loading">
+            <i class="pi pi-spin pi-spinner"></i>
+            <span>Generando vista previa del PDF...</span>
+        </div>
+
+        <iframe *ngIf="!cargandoPdfPreview && pdfPreviewUrl"
+            [src]="pdfPreviewUrl"
+            class="pdf-preview-frame"
+            title="Vista previa de Nota de Pago">
+        </iframe>
+    </div>
+
+    <ng-template pTemplate="footer">
+        <div class="pdf-preview-footer">
+            <button type="button" class="btn btn-ghost" (click)="cerrarPdfModal()">
+                <i class="pi pi-times"></i> Cerrar
+            </button>
+            <div class="pdf-preview-footer-actions">
+                <button type="button" class="btn btn-ghost" (click)="abrirPdfEnNuevaPestana()"
+                    [disabled]="cargandoPdfPreview || !pdfPreviewBlobUrl">
+                    <i class="pi pi-external-link"></i> Abrir aparte
+                </button>
+                <button type="button" class="btn btn-primary" (click)="confirmarDescargaPDF()"
+                    [disabled]="cargandoPdfPreview || !pdfPreviewDoc">
+                    <i class="pi pi-download"></i> Descargar PDF
+                </button>
+            </div>
+        </div>
+    </ng-template>
 </p-dialog>
 
 <!-- ╔══════════════════════════════════════════════════════════════╗
@@ -551,4 +593,53 @@
         </div>
 
     </div>
+</p-dialog>
+
+<!-- ╔══════════════════════════════════════════════════════════════╗
+     ║              MODAL — PREVISUALIZACIÓN DE PDF                 ║
+     ╚══════════════════════════════════════════════════════════════╝ -->
+<p-dialog [(visible)]="displayPdfModal" [modal]="true"
+    [style]="{ width: '920px', maxWidth: '96vw' }" [draggable]="false" [resizable]="false"
+    styleClass="pdf-preview-dialog" (onHide)="limpiarPdfPreview()">
+
+    <ng-template pTemplate="header">
+        <div class="pdf-preview-title-wrap">
+            <span class="pdf-preview-badge"><i class="pi pi-file-pdf"></i></span>
+            <div>
+                <div class="pdf-preview-title">Vista Previa — Nota de Pago</div>
+                <div class="pdf-preview-subtitle" *ngIf="pdfPreviewEmpleado">{{ pdfPreviewEmpleado }}</div>
+            </div>
+        </div>
+    </ng-template>
+
+    <div class="pdf-preview-body">
+        <div *ngIf="cargandoPdfPreview" class="pdf-preview-loading">
+            <i class="pi pi-spin pi-spinner"></i>
+            <span>Generando vista previa del PDF...</span>
+        </div>
+
+        <iframe *ngIf="!cargandoPdfPreview && pdfPreviewUrl"
+            [src]="pdfPreviewUrl"
+            class="pdf-preview-frame"
+            title="Vista previa de Nota de Pago">
+        </iframe>
+    </div>
+
+    <ng-template pTemplate="footer">
+        <div class="pdf-preview-footer">
+            <button type="button" class="btn btn-ghost" (click)="cerrarPdfModal()">
+                <i class="pi pi-times"></i> Cerrar
+            </button>
+            <div class="pdf-preview-footer-actions">
+                <button type="button" class="btn btn-ghost" (click)="abrirPdfEnNuevaPestana()"
+                    [disabled]="cargandoPdfPreview || !pdfPreviewBlobUrl">
+                    <i class="pi pi-external-link"></i> Abrir aparte
+                </button>
+                <button type="button" class="btn btn-primary" (click)="confirmarDescargaPDF()"
+                    [disabled]="cargandoPdfPreview || !pdfPreviewDoc">
+                    <i class="pi pi-download"></i> Descargar PDF
+                </button>
+            </div>
+        </div>
+    </ng-template>
 </p-dialog>

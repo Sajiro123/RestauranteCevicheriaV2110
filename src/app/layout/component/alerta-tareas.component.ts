@@ -318,6 +318,7 @@ export class AlertaTareasComponent implements OnInit, OnDestroy {
     private resumenIds: number[] = [];
     private subs: Subscription[] = [];
     private activo = false;
+    private inicializado = false;
     private monitoreoIniciado = false;
 
     constructor(
@@ -342,11 +343,12 @@ export class AlertaTareasComponent implements OnInit, OnDestroy {
 
         this.subs.push(
             this.tareaService.alertaManual$.subscribe((t) => this.mostrarAlerta(t, true)),
-            // Revisa cada 30 s si llegó la hora de alguna tarea
-            interval(30000).subscribe(() => this.evaluar()),
-            // Cualquier cambio (completar, posponer, editar) refresca lo que se ve en pantalla
+            // Revisa cada 10 s si llegó la hora exacta de alguna tarea
+            interval(10000).subscribe(() => this.evaluar()),
+            // Cualquier cambio (completar, posponer, editar, crear) refresca visibles y evalúa pendientes inmediatos
             this.tareaService.tareas$.subscribe(() => {
                 if (this.resumen.length > 0 || this.alertas.length > 0) this.refrescarVisibles();
+                if (this.inicializado) this.evaluar();
             }),
             // Al entrar: espera a que carguen las tareas y muestra el resumen del día
             this.tareaService.cargado$
@@ -356,6 +358,7 @@ export class AlertaTareasComponent implements OnInit, OnDestroy {
                     delay(2000)
                 )
                 .subscribe(() => {
+                    this.inicializado = true;
                     this.mostrarResumenInicial();
                     this.evaluar();
                 })
@@ -531,8 +534,21 @@ export class AlertaTareasComponent implements OnInit, OnDestroy {
             notificarNavegador('Recordatorio', tarea.titulo, `tarea-${tarea.idtarea}`);
         }
         // Enviar también al celular al momento exacto (WhatsApp / Correo) si aún no se envió
-        if (!prueba && (!tarea.ultimo_envio_whatsapp || !tarea.ultimo_envio_email)) {
-            this.tareaService.enviarTareaAlCelular(tarea.idtarea, false, 'ambos').catch(() => {});
+        if (
+            !prueba &&
+            ((tarea.notificar_whatsapp !== false && !tarea.ultimo_envio_whatsapp) ||
+                (tarea.notificar_email !== false && !tarea.ultimo_envio_email))
+        ) {
+            this.tareaService
+                .enviarTareaAlCelular(tarea.idtarea, false, 'ambos')
+                .then((res) => {
+                    if (res && !res.ok && (res.whatsapp?.error || res.email?.error || res.error)) {
+                        console.warn('[AlertaTareas] No se pudo enviar al celular:', res.whatsapp?.error || res.email?.error || res.error);
+                    }
+                })
+                .catch((err) => {
+                    console.warn('[AlertaTareas] Error llamando a enviarTareaAlCelular:', err);
+                });
         }
         this.cd.detectChanges();
     }

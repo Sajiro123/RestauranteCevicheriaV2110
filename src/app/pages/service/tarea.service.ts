@@ -25,6 +25,10 @@ export interface Tarea {
     /** HH:mm (hora de Lima) */
     hora_limite?: string | null;
     repeticion: RepeticionTarea;
+    /** Días ISO de la semana (1=Lun .. 7=Dom) para repetición semanal */
+    repeticion_dias?: number[];
+    /** Día del mes (1..31) para repetición mensual */
+    repeticion_dia_mes?: number | null;
     checklist: ChecklistItem[];
     estado: EstadoTarea;
     responsable?: string | null;
@@ -96,6 +100,16 @@ export const REPETICIONES_TAREA: Array<{ value: RepeticionTarea; label: string }
     { value: 'mensual', label: 'Cada mes' }
 ];
 
+export const DIAS_SEMANA_TAREA: Array<{ value: number; corto: string; nombre: string }> = [
+    { value: 1, corto: 'Lun', nombre: 'Lunes' },
+    { value: 2, corto: 'Mar', nombre: 'Martes' },
+    { value: 3, corto: 'Mié', nombre: 'Miércoles' },
+    { value: 4, corto: 'Jue', nombre: 'Jueves' },
+    { value: 5, corto: 'Vie', nombre: 'Viernes' },
+    { value: 6, corto: 'Sáb', nombre: 'Sábado' },
+    { value: 7, corto: 'Dom', nombre: 'Domingo' }
+];
+
 const ZONA = 'America/Lima';
 
 // ─────────────────────────────────────────────────────────────
@@ -128,6 +142,83 @@ export function diferenciaDias(a: string, b: string): number {
     const [ay, am, ad] = a.split('-').map(Number);
     const [by, bm, bd] = b.split('-').map(Number);
     return Math.round((Date.UTC(ay, am - 1, ad) - Date.UTC(by, bm - 1, bd)) / 86400000);
+}
+
+export function fechaEnLimaDesdeIso(iso: string | null | undefined): string {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-CA', { timeZone: ZONA });
+}
+
+/** Devuelve el día de la semana ISO (1 = Lunes .. 7 = Domingo) para una fecha YYYY-MM-DD */
+export function diaSemanaIso(fecha: string = fechaHoyLima()): number {
+    const [y, m, d] = fecha.split('-').map(Number);
+    const day = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Dom..6=Sab
+    return day === 0 ? 7 : day;
+}
+
+export function proximaFechaDiaria(hora?: string | null, hoy: string = fechaHoyLima(), ahora: string = horaAhoraLima()): string {
+    if (hora && hora < ahora) return sumarDias(hoy, 1);
+    return hoy;
+}
+
+export function proximaFechaSemanal(
+    dias: number[],
+    hora?: string | null,
+    hoy: string = fechaHoyLima(),
+    ahora: string = horaAhoraLima()
+): string {
+    const validos = (dias || []).filter((d) => d >= 1 && d <= 7);
+    const listaDias = validos.length > 0 ? validos : [diaSemanaIso(hoy)];
+    const startOffset = hora && hora < ahora ? 1 : 0;
+    for (let offset = startOffset; offset <= 14; offset++) {
+        const cand = sumarDias(hoy, offset);
+        if (listaDias.includes(diaSemanaIso(cand))) return cand;
+    }
+    return hoy;
+}
+
+export function proximaFechaMensual(
+    diaMes: number,
+    hora?: string | null,
+    hoy: string = fechaHoyLima(),
+    ahora: string = horaAhoraLima()
+): string {
+    const objetivo = Math.min(31, Math.max(1, Math.round(diaMes || 1)));
+    const [y, m] = hoy.split('-').map(Number);
+    for (let addMes = 0; addMes <= 2; addMes++) {
+        const totalM = m - 1 + addMes;
+        const ny = y + Math.floor(totalM / 12);
+        const nm = ((totalM % 12) + 12) % 12;
+        const ultimoDia = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+        const diaReal = Math.min(objetivo, ultimoDia);
+        const cand = new Date(Date.UTC(ny, nm, diaReal)).toISOString().slice(0, 10);
+        if (cand > hoy) return cand;
+        if (cand === hoy && (!hora || hora >= ahora)) return cand;
+    }
+    return hoy;
+}
+
+export function correspondeRepetirEnFecha(t: Tarea, fecha: string = fechaHoyLima()): boolean {
+    if (t.repeticion === 'diaria') return true;
+    if (t.repeticion === 'semanal') {
+        const dias = t.repeticion_dias && t.repeticion_dias.length > 0
+            ? t.repeticion_dias
+            : t.fecha_limite
+              ? [diaSemanaIso(t.fecha_limite)]
+              : [];
+        return dias.includes(diaSemanaIso(fecha));
+    }
+    if (t.repeticion === 'mensual') {
+        const diaCfg =
+            t.repeticion_dia_mes || (t.fecha_limite ? Number(t.fecha_limite.slice(8, 10)) : 0);
+        if (!diaCfg) return false;
+        const [y, m, d] = fecha.split('-').map(Number);
+        const ultimoDia = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        return d === Math.min(diaCfg, ultimoDia);
+    }
+    return false;
 }
 
 export function siguienteFecha(fecha: string, repeticion: RepeticionTarea): string {
@@ -304,6 +395,7 @@ export class TareaService {
 
             this.modoLocalSubject.next(false);
             const lista = (data || []).map((row: any) => this.normalizar(row));
+            await this.reactivarRepetitivasDeDiasAnteriores(lista);
             this.tareasSubject.next(lista);
             this.cargadoSubject.next(true);
             if (this.monitoreoActivo) this.suscribirRealtime();
@@ -376,11 +468,50 @@ export class TareaService {
     // Avisos al celular (WhatsApp / Correo)
     // ─────────────────────────────────────────────────────────────
 
+    /**
+     * Si una tarea repetitiva fue marcada "hecha" en un día anterior y hoy vuelve a tocar
+     * según su regla (diaria, días de la semana o día del mes), se reactiva una sola vez para hoy.
+     * Nunca se reactiva el mismo día en que fue completada.
+     */
+    private async reactivarRepetitivasDeDiasAnteriores(lista: Tarea[]): Promise<void> {
+        const hoy = fechaHoyLima();
+        const porReactivar = lista.filter((t) => {
+            if (t.estado !== 'hecha' || t.repeticion === 'ninguna' || !t.completada_at) return false;
+            const fechaHecha = fechaEnLimaDesdeIso(t.completada_at);
+            if (!fechaHecha || fechaHecha >= hoy) return false;
+            return correspondeRepetirEnFecha(t, hoy);
+        });
+
+        for (const t of porReactivar) {
+            const { data, error } = await this.client
+                .from('tarea')
+                .update({
+                    estado: 'pendiente',
+                    fecha_limite: hoy,
+                    completada_at: null,
+                    completada_por: null,
+                    pospuesta_hasta: null,
+                    ultimo_envio_whatsapp: null,
+                    ultimo_envio_email: null
+                })
+                .eq('idtarea', t.idtarea)
+                .select()
+                .single();
+            if (!error && data) {
+                const idx = lista.findIndex((x) => x.idtarea === t.idtarea);
+                if (idx >= 0) lista[idx] = this.normalizar(data);
+            }
+        }
+    }
+
     private esErrorColumnaFaltanteNotif(error: any): boolean {
         if (!error) return false;
         const msg = String(error.message || '').toLowerCase();
         const code = String(error.code || '');
-        return (code === '42703' || code === 'PGRST204') && (msg.includes('notificar_') || msg.includes('ultimo_envio_'));
+        return (
+            (code === '42703' || code === 'PGRST204') &&
+            (msg.includes('notificar_') || msg.includes('ultimo_envio_') || msg.includes('repeticion_'))
+        );
     }
 
     private configPorDefecto(): TareaNotificacionConfig {
@@ -550,40 +681,23 @@ export class TareaService {
     }
 
     async completar(tarea: Tarea): Promise<ResultadoTarea> {
-        const res = await this.modificar(tarea.idtarea, {
+        return this.modificar(tarea.idtarea, {
             estado: 'hecha',
             completada_at: new Date().toISOString(),
             completada_por: this.usuarioActual(),
             pospuesta_hasta: null
         });
-        if (!res.success) return res;
-
-        // Si es repetitiva, deja lista la próxima para que no se vuelva a olvidar
-        if (tarea.repeticion !== 'ninguna' && tarea.fecha_limite) {
-            const hoy = fechaHoyLima();
-            let proxima = siguienteFecha(tarea.fecha_limite, tarea.repeticion);
-            while (proxima <= hoy) {
-                proxima = siguienteFecha(proxima, tarea.repeticion);
-            }
-            const nueva = await this.insertar({
-                titulo: tarea.titulo,
-                descripcion: tarea.descripcion ?? null,
-                categoria: tarea.categoria,
-                prioridad: tarea.prioridad,
-                fecha_limite: proxima,
-                hora_limite: tarea.hora_limite ?? null,
-                repeticion: tarea.repeticion,
-                checklist: (tarea.checklist || []).map((c) => ({ texto: c.texto, hecho: false })),
-                responsable: tarea.responsable ?? null,
-                creado_por: tarea.creado_por ?? this.usuarioActual()
-            });
-            return { ...res, siguiente: nueva.data };
-        }
-        return res;
     }
 
     reabrir(idtarea: number): Promise<ResultadoTarea> {
-        return this.modificar(idtarea, { estado: 'pendiente', completada_at: null, completada_por: null });
+        return this.modificar(idtarea, {
+            estado: 'pendiente',
+            completada_at: null,
+            completada_por: null,
+            pospuesta_hasta: null,
+            ultimo_envio_whatsapp: null,
+            ultimo_envio_email: null
+        });
     }
 
     posponerHoras(idtarea: number, horas: number): Promise<ResultadoTarea> {
@@ -658,8 +772,14 @@ export class TareaService {
 
         let { data, error } = await this.client.from('tarea').insert(payload).select().single();
         if (error && this.esErrorColumnaFaltanteNotif(error)) {
-            const { notificar_whatsapp: _w, notificar_email: _e, ...sinNotif } = payload;
-            const retry = await this.client.from('tarea').insert(sinNotif).select().single();
+            const {
+                notificar_whatsapp: _w,
+                notificar_email: _e,
+                repeticion_dias: _rd,
+                repeticion_dia_mes: _rdm,
+                ...sinOpcionales
+            } = payload;
+            const retry = await this.client.from('tarea').insert(sinOpcionales).select().single();
             data = retry.data;
             error = retry.error;
         }
@@ -690,8 +810,16 @@ export class TareaService {
 
         let { data, error } = await this.client.from('tarea').update(cambios).eq('idtarea', idtarea).select().single();
         if (error && this.esErrorColumnaFaltanteNotif(error)) {
-            const { notificar_whatsapp: _w, notificar_email: _e, ultimo_envio_whatsapp: _uw, ultimo_envio_email: _ue, ...sinNotif } = cambios;
-            const retry = await this.client.from('tarea').update(sinNotif).eq('idtarea', idtarea).select().single();
+            const {
+                notificar_whatsapp: _w,
+                notificar_email: _e,
+                ultimo_envio_whatsapp: _uw,
+                ultimo_envio_email: _ue,
+                repeticion_dias: _rd,
+                repeticion_dia_mes: _rdm,
+                ...sinOpcionales
+            } = cambios;
+            const retry = await this.client.from('tarea').update(sinOpcionales).eq('idtarea', idtarea).select().single();
             data = retry.data;
             error = retry.error;
         }
@@ -718,6 +846,16 @@ export class TareaService {
         poner('fecha_limite', input.fecha_limite === undefined ? (parcial ? undefined : null) : limpiar(input.fecha_limite));
         poner('hora_limite', input.hora_limite === undefined ? (parcial ? undefined : null) : limpiar(input.hora_limite));
         poner('repeticion', input.repeticion === undefined && !parcial ? 'ninguna' : input.repeticion);
+        if (!parcial || input.repeticion_dias !== undefined) {
+            const dias = Array.isArray(input.repeticion_dias)
+                ? [...new Set(input.repeticion_dias.map(Number).filter((d) => d >= 1 && d <= 7))].sort((a, b) => a - b)
+                : [];
+            out.repeticion_dias = dias;
+        }
+        if (!parcial || input.repeticion_dia_mes !== undefined) {
+            const dm = input.repeticion_dia_mes != null ? Number(input.repeticion_dia_mes) : null;
+            out.repeticion_dia_mes = dm && dm >= 1 && dm <= 31 ? Math.round(dm) : null;
+        }
         poner(
             'checklist',
             input.checklist === undefined
@@ -740,8 +878,16 @@ export class TareaService {
         if (!parcial && (out.hora_limite || (out.repeticion && out.repeticion !== 'ninguna')) && !out.fecha_limite) {
             out.fecha_limite = fechaHoyLima();
         }
-        // Cambiar fecha/hora vuelve a activar los avisos (en pantalla y al celular)
-        if (parcial && (input.fecha_limite !== undefined || input.hora_limite !== undefined) && input.pospuesta_hasta === undefined) {
+        // Cambiar fecha/hora o regla de repetición vuelve a activar los avisos (en pantalla y al celular)
+        if (
+            parcial &&
+            (input.fecha_limite !== undefined ||
+                input.hora_limite !== undefined ||
+                input.repeticion !== undefined ||
+                input.repeticion_dias !== undefined ||
+                input.repeticion_dia_mes !== undefined) &&
+            input.pospuesta_hasta === undefined
+        ) {
             out.pospuesta_hasta = null;
             out.ultimo_envio_whatsapp = null;
             out.ultimo_envio_email = null;
@@ -757,6 +903,9 @@ export class TareaService {
                 checklist = raw.map((c: any) => ({ texto: String(c?.texto ?? ''), hecho: !!c?.hecho }));
             }
         } catch {}
+        const repDias = Array.isArray(row.repeticion_dias)
+            ? row.repeticion_dias.map(Number).filter((d: number) => d >= 1 && d <= 7)
+            : [];
         return {
             idtarea: Number(row.idtarea),
             titulo: String(row.titulo ?? ''),
@@ -766,6 +915,8 @@ export class TareaService {
             fecha_limite: row.fecha_limite ? String(row.fecha_limite).slice(0, 10) : null,
             hora_limite: row.hora_limite ? String(row.hora_limite).slice(0, 5) : null,
             repeticion: (row.repeticion || 'ninguna') as RepeticionTarea,
+            repeticion_dias: repDias,
+            repeticion_dia_mes: row.repeticion_dia_mes != null ? Number(row.repeticion_dia_mes) : null,
             checklist,
             estado: (row.estado || 'pendiente') as EstadoTarea,
             responsable: row.responsable ?? null,
